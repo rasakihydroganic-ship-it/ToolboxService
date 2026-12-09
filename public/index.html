@@ -5,65 +5,86 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Aktifkan Third Party Assets</title>
     <style>
-        body { font-family: sans-serif; padding: 20px; max-width: 600px; margin: auto; }
-        textarea, input { width: 100%; padding: 8px; margin-bottom: 10px; box-sizing: border-box; }
-        button { padding: 10px 15px; background: #0055ff; color: white; border: none; cursor: pointer; border-radius: 5px; }
+        body { font-family: sans-serif; padding: 20px; max-width: 600px; margin: auto; background: #f9f9f9; }
+        textarea, input { width: 100%; padding: 10px; margin-bottom: 15px; box-sizing: border-box; border: 1px solid #ccc; border-radius: 5px; font-size: 14px;}
+        button { padding: 12px 15px; background: #0055ff; color: white; border: none; cursor: pointer; border-radius: 5px; font-weight: bold; width: 100%; font-size: 16px;}
         button:hover { background: #0044cc; }
-        pre { background: #f4f4f4; padding: 15px; border-radius: 5px; overflow-x: auto; white-space: pre-wrap; }
+        button:disabled { background: #999; }
+        pre { background: #222; color: #00ff00; padding: 15px; border-radius: 5px; overflow-x: auto; white-space: pre-wrap; font-size: 14px; line-height: 1.5; }
+        .status-box { margin-top: 10px; padding: 15px; border-radius: 5px; font-weight: bold; text-align: center; font-size: 18px; }
+        .success { background: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .error { background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
     </style>
 </head>
 <body>
-    <h2>Aktifkan Third Party Assets</h2>
+    <h2 style="text-align: center;">Aktifkan Third Party Assets</h2>
     
     <label>Cookie .ROBLOSECURITY:</label>
-    <textarea id="cookie" rows="3" placeholder="Masukkan cookie .ROBLOSECURITY"></textarea>
+    <textarea id="cookie" rows="3" placeholder="Masukkan cookie .ROBLOSECURITY Anda"></textarea>
     
     <label>Place ID:</label>
-    <input type="text" id="placeId" placeholder="Contoh: 123456789">
+    <input type="text" id="placeId" placeholder="Contoh: 131527527503665">
     
     <button id="btnSubmit">Aktifkan Sekarang</button>
 
-    <h3>Hasil:</h3>
-    <pre id="result">Menunggu perintah...</pre>
+    <div id="statusDisplay"></div>
+    <pre id="result" style="display:none;"></pre>
 
     <script>
         document.getElementById('btnSubmit').addEventListener('click', async () => {
             const cookie = document.getElementById('cookie').value.trim();
             const placeId = document.getElementById('placeId').value.trim();
             const resultEl = document.getElementById('result');
+            const statusEl = document.getElementById('statusDisplay');
             const btn = document.getElementById('btnSubmit');
 
             if (!cookie || !placeId) {
-                resultEl.textContent = 'Error: Cookie dan Place ID tidak boleh kosong!';
+                statusEl.className = "status-box error";
+                statusEl.textContent = "Cookie dan Place ID tidak boleh kosong!";
                 return;
             }
 
             btn.disabled = true;
             btn.textContent = 'Memproses...';
-            resultEl.textContent = 'Mengirim request ke server...';
+            statusEl.className = "";
+            statusEl.textContent = "Mengirim request ke server...";
+            resultEl.style.display = 'none';
 
             try {
-                // Gunakan URL relatif (tanpa localhost / http)
                 const response = await fetch('/api/enable-third-party', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ cookie, placeId }),
                 });
 
-                // Ambil raw text terlebih dahulu
                 const rawText = await response.text();
                 
                 try {
-                    // Coba ubah ke JSON
                     const data = JSON.parse(rawText);
-                    resultEl.textContent = JSON.stringify(data, null, 2);
+                    
+                    if (data.success && data.statusSekarang) {
+                        // Tampilkan Status yang jelas
+                        statusEl.className = "status-box success";
+                        statusEl.innerHTML = `<div style="margin-bottom:5px">${data.message}</div><div>Status: ${data.statusSekarang}</div>`;
+                        resultEl.style.display = 'block';
+                        resultEl.textContent = JSON.stringify(data, null, 2);
+                    } else {
+                        // Tampilkan Error dari server
+                        statusEl.className = "status-box error";
+                        statusEl.textContent = "Gagal: " + (data.error || "Error tidak diketahui");
+                        resultEl.style.display = 'block';
+                        resultEl.textContent = JSON.stringify(data, null, 2);
+                    }
                 } catch (parseError) {
-                    // Jika gagal (berarti server mengirim HTML error, bukan JSON)
-                    resultEl.textContent = `Server Error (Bukan JSON):\n\n${rawText}`;
+                    statusEl.className = "status-box error";
+                    statusEl.textContent = "Server Error: Bukan respons JSON.";
+                    resultEl.style.display = 'block';
+                    resultEl.textContent = rawText;
                 }
 
             } catch (err) {
-                resultEl.textContent = 'Koneksi Error: ' + err.message;
+                statusEl.className = "status-box error";
+                statusEl.textContent = 'Koneksi Error: ' + err.message;
             } finally {
                 btn.disabled = false;
                 btn.textContent = 'Aktifkan Sekarang';
