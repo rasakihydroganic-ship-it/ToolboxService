@@ -1,11 +1,13 @@
 {
-  "name": "roblox-bypass-aggressive",
+  "name": "roblox-info-checker",
   "version": "1.0.0",
+  "description": "Web untuk cek info game Roblox",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
+    "axios": "^1.6.0",
     "express": "^4.18.2"
   }
 }
