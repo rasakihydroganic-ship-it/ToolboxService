@@ -6,7 +6,6 @@ const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ENDPOINT BARU: /api/custom-bypass
 app.post('/api/custom-bypass', async (req, res) => {
     const { cookie, placeId } = req.body;
 
@@ -15,7 +14,7 @@ app.post('/api/custom-bypass', async (req, res) => {
     }
 
     try {
-        // 1. Dapatkan Universe ID (pakai endpoint alternatif yang jarang di-blok)
+        // 1. Dapatkan Universe ID
         let universeId;
         try {
             const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
@@ -24,76 +23,67 @@ app.post('/api/custom-bypass', async (req, res) => {
             return res.status(400).json({ error: 'Place ID tidak valid.' });
         }
 
-        // 2. ENDPOINT CUSTOM (Kita pakai endpoint v1 yang lebih longgar)
-        const customUrl = `https://develop.roblox.com/v1/universes/${universeId}/configuration`;
+        // 2. URL Endpoint (Pakai V2 dengan Query Parameter)
+        const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration?updateMask=permissions.IsThirdPartyAssetAllowed`;
 
-        // 3. HEADERS SUPER SPOOFING (Niru Browser asli 100%)
-        const headers = {
+        // 3. Headers Standar (Jangan terlalu banyak header aneh, WAF malah curiga)
+        let headers = {
             'Cookie': `.ROBLOSECURITY=${cookie}`,
             'Content-Type': 'application/json',
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
             'Origin': 'https://create.roblox.com',
-            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`,
-            'Accept': 'application/json, text/plain, */*',
-            'Accept-Language': 'en-US,en;q=0.9',
-            'Sec-Fetch-Dest': 'empty',
-            'Sec-Fetch-Mode': 'cors',
-            'Sec-Fetch-Site': 'same-site',
-            'X-Requested-With': 'XMLHttpRequest'
+            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
         };
 
-        // 4. Payload (Format V1 - biasanya lebih gampang nerima)
+        // 4. Payload (Nested)
         const payload = {
-            "isThirdPartyAssetAllowed": true
+            permissions: {
+                IsThirdPartyAssetAllowed: true
+            }
         };
 
-        // 5. Ambil CSRF Token (Tembak GET dulu)
+        // 5. Ambil CSRF Token
         let csrfToken = "";
         try {
-            const getRes = await axios.get(`https://develop.roblox.com/v1/universes/${universeId}/configuration`, {
+            const getRes = await axios.get(`https://develop.roblox.com/v2/universes/${universeId}/configuration`, {
                 headers: headers,
                 validateStatus: (status) => status === 403
             });
-            if (getRes.headers['x-csrf-token']) {
-                csrfToken = getRes.headers['x-csrf-token'];
-            }
+            csrfToken = getRes.headers['x-csrf-token'];
         } catch (e) {}
 
-        if (csrfToken) {
-            headers['X-CSRF-TOKEN'] = csrfToken;
-        }
+        if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
 
-        // 6. TEMBAK!
-        const response = await axios.patch(customUrl, payload, {
+        // 6. TEMBAK PAKAI POST (Bukan PATCH, kadang WAF lebih longgar)
+        let response = await axios.post(configUrl, payload, {
             headers: headers,
             validateStatus: (status) => status < 500
         });
 
+        // Kalau POST gagal, coba PATCH lagi
+        if (response.status !== 200) {
+            response = await axios.patch(configUrl, payload, {
+                headers: headers,
+                validateStatus: (status) => status < 500
+            });
+        }
+
+        // 7. Cek Hasil
         if (response.status === 200) {
-            // Cek hasil beneran
-            const cek = await axios.get(`https://develop.roblox.com/v1/universes/${universeId}/configuration`, { headers });
-            const isAktif = cek.data.isThirdPartyAssetAllowed || cek.data.IsThirdPartyAssetAllowed;
+            const cek = await axios.get(`https://develop.roblox.com/v2/universes/${universeId}/configuration`, { headers });
+            const isAktif = cek.data.permissions?.IsThirdPartyAssetAllowed;
             
             if (isAktif) {
-                return res.json({ 
-                    success: true, 
-                    message: `🔥 CUSTOM ENDPOINT BERHASIL!`, 
-                    statusSekarang: "✅ NYALA (True)" 
-                });
-            } else {
-                return res.status(400).json({ 
-                    success: false, 
-                    message: "Endpoint custom jalan, tapi Roblox nolak (False).", 
-                    statusSekarang: "❌ MATI (False)" 
-                });
+                return res.json({ success: true, message: `🔥 BERHASIL!`, statusSekarang: "✅ NYALA (True)" });
             }
-        } else {
-            throw new Error(`Status ${response.status}: ${JSON.stringify(response.data)}`);
         }
+        
+        // Kalau sampai sini berarti 403 lagi
+        throw new Error(`Roblox nolak. Status: ${response.status}`);
 
     } catch (error) {
         res.status(500).json({ 
-            error: 'Custom Endpoint Gagal.', 
+            error: 'Bypass Gagal.', 
             details: error.response?.data || error.message 
         });
     }
