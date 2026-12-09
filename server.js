@@ -15,10 +15,13 @@ app.post('/api/custom-bypass', async (req, res) => {
 
     try {
         let universeId = placeId;
-        const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
-        universeId = uniRes.data.universeId;
+        try {
+            const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
+            universeId = uniRes.data.universeId;
+        } catch (err) {
+            return res.status(400).json({ error: 'Place ID tidak valid.' });
+        }
 
-        // HANYA 1 ENDPOINT YANG PALING BENAR (V2 Configuration)
         const url = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
 
         let headers = {
@@ -29,7 +32,7 @@ app.post('/api/custom-bypass', async (req, res) => {
             'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
         };
 
-        // Ambil CSRF
+        // Ambil CSRF Token
         let csrfToken = "";
         try {
             const getRes = await axios.get(url, { headers, validateStatus: (s) => s === 403 || s === 200 });
@@ -38,7 +41,6 @@ app.post('/api/custom-bypass', async (req, res) => {
 
         if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
 
-        // PAYLOAD RESMI (BUKAN KARANGAN)
         const payload = {
             permissions: {
                 IsThirdPartyAssetAllowed: true
@@ -48,6 +50,9 @@ app.post('/api/custom-bypass', async (req, res) => {
         // TEMBAK!
         let response = await axios.patch(url, payload, { headers, validateStatus: (s) => s < 500 });
 
+        // ============================================
+        // FIX: BACA PESAN ERROR ASLI DARI ROBLOX
+        // ============================================
         if (response.status === 200) {
             const cek = await axios.get(url, { headers });
             const isAktif = cek.data.permissions?.IsThirdPartyAssetAllowed;
@@ -58,10 +63,17 @@ app.post('/api/custom-bypass', async (req, res) => {
                 return res.status(400).json({ success: false, message: "Pintu kebuka, tapi status False.", statusSekarang: "❌ MATI (False)" });
             }
         } else {
+            // Kalau 403 / 400, kita bongkar isi pesan Roblox-nya
+            let robloxMessage = "";
+            if (response.data && response.data.errors && response.data.errors.length > 0) {
+                robloxMessage = response.data.errors[0].message; // Ambil pesan asli
+            } else {
+                robloxMessage = JSON.stringify(response.data);
+            }
+
             return res.status(400).json({ 
                 success: false, 
-                message: `Ditolak. Error: ${response.status}`, 
-                detailError: response.data,
+                message: `Ditolak Roblox (Status ${response.status}): ${robloxMessage}`, 
                 statusSekarang: "❌ MATI (False)" 
             });
         }
