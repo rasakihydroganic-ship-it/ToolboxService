@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Aktifkan Third Party Assets</title>
+    <style>
+        body { font-family: sans-serif; padding: 20px; max-width: 600px; margin: auto; }
+        textarea, input { width: 100%; padding: 8px; margin-bottom: 10px; box-sizing: border-box; }
+        button { padding: 10px 15px; background: #0055ff; color: white; border: none; cursor: pointer; border-radius: 5px; }
+        button:hover { background: #0044cc; }
+        pre { background: #f4f4f4; padding: 15px; border-radius: 5px; overflow-x: auto; white-space: pre-wrap; }
+    </style>
+</head>
+<body>
+    <h2>Aktifkan Third Party Assets</h2>
+    
+    <label>Cookie .ROBLOSECURITY:</label>
+    <textarea id="cookie" rows="3" placeholder="Masukkan cookie .ROBLOSECURITY"></textarea>
+    
+    <label>Place ID:</label>
+    <input type="text" id="placeId" placeholder="Contoh: 123456789">
+    
+    <button id="btnSubmit">Aktifkan Sekarang</button>
+
+    <h3>Hasil:</h3>
+    <pre id="result">Menunggu perintah...</pre>
+
+    <script>
+        document.getElementById('btnSubmit').addEventListener('click', async () => {
+            const cookie = document.getElementById('cookie').value.trim();
+            const placeId = document.getElementById('placeId').value.trim();
+            const resultEl = document.getElementById('result');
+            const btn = document.getElementById('btnSubmit');
+
+            if (!cookie || !placeId) {
+                resultEl.textContent = 'Error: Cookie dan Place ID tidak boleh kosong!';
+                return;
+            }
+
+            btn.disabled = true;
+            btn.textContent = 'Memproses...';
+            resultEl.textContent = 'Mengirim request ke server...';
+
+            try {
+                // Gunakan URL relatif (tanpa localhost / http)
+                const response = await fetch('/api/enable-third-party', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ cookie, placeId }),
+                });
+
+                // Ambil raw text terlebih dahulu
+                const rawText = await response.text();
+                
+                try {
+                    // Coba ubah ke JSON
+                    const data = JSON.parse(rawText);
+                    resultEl.textContent = JSON.stringify(data, null, 2);
+                } catch (parseError) {
+                    // Jika gagal (berarti server mengirim HTML error, bukan JSON)
+                    resultEl.textContent = `Server Error (Bukan JSON):\n\n${rawText}`;
+                }
+
+            } catch (err) {
+                resultEl.textContent = 'Koneksi Error: ' + err.message;
+            } finally {
+                btn.disabled = false;
+                btn.textContent = 'Aktifkan Sekarang';
+            }
+        });
+    </script>
+</body>
+</html>
