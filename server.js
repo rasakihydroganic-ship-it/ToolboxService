@@ -1,103 +1,93 @@
 const express = require('express');
-const axios = require('axios');
 const path = require('path');
-const app = express();
+const { Session } = require('node-tls-client');
 
+const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.post('/api/custom-bypass', async (req, res) => {
     const { cookie, placeId } = req.body;
 
-    if (!placeId) {
-        return res.status(400).json({ error: 'Place ID wajib diisi.' });
+    if (!cookie || !placeId) {
+        return res.status(400).json({ error: 'Cookie dan Place ID wajib diisi.' });
     }
 
-    let universeId = placeId;
+    const session = new Session({ clientIdentifier: 'chrome_122' });
+
     try {
-        const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
-        universeId = uniRes.data.universeId;
-    } catch (err) {
-        return res.status(400).json({ error: 'Place ID tidak valid.' });
-    }
+        // 1. Dapatkan Universe ID
+        const uniRes = await session.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
+        const uniData = JSON.parse(uniRes.body);
+        const universeId = uniData.universeId;
 
-    // ==========================================
-    // JIKA COOKIE DIISI: PAKSA BYPASS
-    // ==========================================
-    if (cookie && cookie.trim() !== "") {
-        try {
-            const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
-            
-            let headers = {
-                'Cookie': `.ROBLOSECURITY=${cookie}`,
-                'Content-Type': 'application/json',
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-                'Origin': 'https://create.roblox.com',
-                'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
-            };
+        const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
 
-            // Ambil CSRF Token
-            let csrfToken = "";
-            try {
-                const getRes = await axios.get(configUrl, { headers, validateStatus: (s) => s === 403 || s === 200 });
-                if (getRes.headers['x-csrf-token']) csrfToken = getRes.headers['x-csrf-token'];
-            } catch (e) {}
+        // 2. Header Brutality
+        const headers = {
+            'Cookie': `.ROBLOSECURITY=${cookie}`,
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+            'Accept': 'application/json, text/plain, */*',
+            'Origin': 'https://create.roblox.com',
+            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`,
+            'Sec-Ch-Ua': '"Chromium";v="122", "Not(A:Brand";v="24", "Google Chrome";v="122"',
+            'Sec-Ch-Ua-Mobile': '?0',
+            'Sec-Ch-Ua-Platform': '"Windows"',
+            'Sec-Fetch-Dest': 'empty',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Site': 'same-site'
+        };
 
-            if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
+        // 3. Ambil CSRF Token
+        let csrfToken = "";
+        const getRes = await session.get(configUrl, { headers });
+        if (getRes.headers['x-csrf-token']) {
+            csrfToken = getRes.headers['x-csrf-token'];
+        }
+        if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
 
-            const payload = { settings: { permissions: { IsThirdPartyAssetAllowed: true } } };
+        // 4. Payload dari GitHub (Struktur Resmi)
+        // Format: { permissions: { isThirdPartyAssetAllowed: true } }
+        const payload = {
+            permissions: {
+                isThirdPartyAssetAllowed: true
+            }
+        };
 
-            // Tembak!
-            let response = await axios.patch(configUrl, payload, { headers, validateStatus: (s) => s < 500 });
+        // 5. Tembak!
+        const patchRes = await session.patch(configUrl, {
+            headers: headers,
+            body: JSON.stringify(payload)
+        });
 
-            if (response.status === 200) {
-                const cek = await axios.get(configUrl, { headers });
-                const isAktif = cek.data.settings?.permissions?.IsThirdPartyAssetAllowed || cek.data.permissions?.IsThirdPartyAssetAllowed;
-                
-                if (isAktif) {
-                    return res.json({ success: true, message: `🔥 JACKPOT! BYPASS TEMBUS!`, statusSekarang: "✅ NYALA (True)" });
-                } else {
-                    return res.status(400).json({ success: false, message: "Format jalan, tapi Roblox ngeles (False).", statusSekarang: "❌ MATI (False)" });
-                }
+        if (patchRes.status === 200) {
+            // 6. Verifikasi
+            const checkRes = await session.get(configUrl, { headers });
+            const checkData = JSON.parse(checkRes.body);
+            const isAktif = checkData.permissions?.isThirdPartyAssetAllowed;
+
+            if (isAktif) {
+                return res.json({ success: true, message: `🔥 GITHUB FALLBACK TEMBUS!`, statusSekarang: "✅ NYALA (True)" });
             } else {
-                // KALAU GAGAL, TAMPILIN ERROR ASLINYA (Bukan Info Game)
                 return res.status(400).json({ 
                     success: false, 
-                    message: `Roblox Nolak Mentah-mentah!`, 
-                    detailError: response.data,
+                    message: `Format benar, tapi Roblox ngeles (False).`, 
                     statusSekarang: "❌ MATI (False)" 
                 });
             }
-
-        } catch (error) {
-            return res.status(500).json({ 
-                error: 'Koneksi ke Roblox Terputus.', 
-                details: error.message,
-                statusSekarang: "❌ MATI (False)"
+        } else {
+            return res.status(400).json({ 
+                success: false, 
+                message: `Roblox nolak. Status: ${patchRes.status}`, 
+                detailError: patchRes.body,
+                statusSekarang: "❌ MATI (False)" 
             });
         }
-    }
 
-    // ==========================================
-    // JIKA COOKIE KOSONG: TAMPILIN INFO GAME
-    // ==========================================
-    try {
-        const infoRes = await axios.get(`https://games.roblox.com/v1/games?universeIds=${universeId}`);
-        const gameData = infoRes.data.data[0];
-
-        return res.json({ 
-            success: true, 
-            message: `Cookie kosong. Menampilkan Info Game:`,
-            statusSekarang: "ℹ️ MODE INFO (Tanpa Cookie)",
-            infoGame: {
-                Nama: gameData.name,
-                Pemain: gameData.playing,
-                Kunjungan: gameData.visits,
-                Deskripsi: gameData.description || "Tidak ada deskripsi"
-            }
-        });
     } catch (error) {
-        res.status(500).json({ error: 'Gagal mengambil Info Game.', details: error.message });
+        res.status(500).json({ error: 'Sistem Error.', details: error.message });
+    } finally {
+        await session.close();
     }
 });
 
