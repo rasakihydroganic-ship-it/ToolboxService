@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Custom Bypass - Third Party Assets</title>
+    <title>Custom Bypass Tool</title>
     <style>
         body { 
             font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; 
@@ -12,65 +12,79 @@
             margin: auto; 
             background: #121212; 
             color: #ffffff;
+            overflow-x: hidden;
         }
         h2 { text-align: center; color: #00ffcc; text-shadow: 0 0 10px rgba(0,255,204,0.5); }
         label { font-weight: bold; margin-bottom: 5px; display: block; color: #b3b3b3; }
         textarea, input { 
-            width: 100%; 
-            padding: 12px; 
-            margin-bottom: 15px; 
-            box-sizing: border-box; 
-            border: 1px solid #333; 
-            border-radius: 8px; 
-            font-size: 14px;
-            background: #1e1e1e;
-            color: #00ffcc;
-            font-family: monospace;
-        }
-        textarea:focus, input:focus {
-            outline: none;
-            border-color: #00ffcc;
-            box-shadow: 0 0 5px rgba(0,255,204,0.5);
+            width: 100%; padding: 12px; margin-bottom: 15px; box-sizing: border-box; 
+            border: 1px solid #333; border-radius: 8px; font-size: 14px;
+            background: #1e1e1e; color: #00ffcc; font-family: monospace;
         }
         button { 
-            padding: 15px; 
-            background: linear-gradient(90deg, #00ffcc, #0099ff); 
-            color: #000; 
-            border: none; 
-            cursor: pointer; 
-            border-radius: 8px; 
-            font-weight: bold; 
-            width: 100%; 
-            font-size: 16px;
-            transition: 0.3s;
+            padding: 15px; background: linear-gradient(90deg, #00ffcc, #0099ff); 
+            color: #000; border: none; cursor: pointer; border-radius: 8px; 
+            font-weight: bold; width: 100%; font-size: 16px; transition: 0.3s;
         }
         button:hover { opacity: 0.8; transform: scale(1.02); }
         button:disabled { background: #555; color: #999; cursor: not-allowed; transform: none; }
         
         .status-box { 
-            margin-top: 20px; 
-            padding: 20px; 
-            border-radius: 8px; 
-            font-weight: bold; 
-            text-align: center; 
-            font-size: 18px; 
-            display: none;
+            margin-top: 20px; padding: 20px; border-radius: 8px; font-weight: bold; 
+            text-align: center; font-size: 18px; display: none;
         }
         .success { background: rgba(0, 255, 204, 0.1); color: #00ffcc; border: 2px solid #00ffcc; box-shadow: 0 0 15px rgba(0,255,204,0.3); }
         .error { background: rgba(255, 0, 0, 0.1); color: #ff4444; border: 2px solid #ff4444; box-shadow: 0 0 15px rgba(255,0,0,0.3); }
         
         pre { 
-            background: #000; 
-            color: #00ff00; 
-            padding: 15px; 
-            border-radius: 8px; 
-            overflow-x: auto; 
-            white-space: pre-wrap; 
-            font-size: 12px; 
-            line-height: 1.4;
-            border: 1px solid #333;
+            background: #000; color: #00ff00; padding: 15px; border-radius: 8px; 
+            overflow-x: auto; white-space: pre-wrap; font-size: 12px; display: none; margin-top: 15px;
+        }
+
+        /* ========================================== */
+        /* CSS ANIMASI CANGCUT TERBANG                */
+        /* ========================================== */
+        #cangcut-container {
+            display: none; /* Sembunyiin dulu */
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            z-index: 9999;
+        }
+
+        .cangcut-terbang {
+            position: absolute;
+            font-size: 80px;
+            animation: terbangGila 4s linear infinite;
+            text-shadow: 0 0 20px #fff;
+        }
+
+        @keyframes terbangGila {
+            0% { transform: translate(-10vw, 110vh) rotate(0deg) scale(1); }
+            25% { transform: translate(30vw, 50vh) rotate(45deg) scale(1.5); }
+            50% { transform: translate(80vw, 10vh) rotate(180deg) scale(1); }
+            75% { transform: translate(20vw, 20vh) rotate(-45deg) scale(1.2); }
+            100% { transform: translate(-10vw, 110vh) rotate(360deg) scale(1); }
+        }
+
+        /* Teks GOL Gila */
+        #gol-text {
             display: none;
-            margin-top: 15px;
+            position: fixed;
+            top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+            font-size: 40px; font-weight: 900;
+            color: #ff00ff;
+            text-shadow: 0 0 10px #ff00ff, 0 0 20px #00ffff;
+            animation: goyangGila 0.2s infinite alternate;
+            z-index: 10000;
+            text-align: center;
+            white-space: nowrap;
+        }
+
+        @keyframes goyangGila {
+            0% { transform: translate(-50%, -50%) rotate(-5deg) scale(1); }
+            100% { transform: translate(-50%, -50%) rotate(5deg) scale(1.1); }
         }
     </style>
 </head>
@@ -88,6 +102,14 @@
     <div id="statusDisplay" class="status-box"></div>
     <pre id="result"></pre>
 
+    <!-- ELEMEN ANIMASI SADIS -->
+    <div id="cangcut-container">
+        <div class="cangcut-terbang" id="cangcut1">🩲</div>
+        <div class="cangcut-terbang" id="cangcut2">🩲</div>
+        <div class="cangcut-terbang" id="cangcut3">🩲</div>
+    </div>
+    <div id="gol-text">GOL YEIHSTSYSK<br>CANGCUT TERBANG! 🚀</div>
+
     <script>
         document.getElementById('btnSubmit').addEventListener('click', async () => {
             const cookie = document.getElementById('cookie').value.trim();
@@ -103,14 +125,12 @@
                 return;
             }
 
-            // Reset UI
             btn.disabled = true;
             btn.textContent = 'Memproses... (Tunggu ya, ini agresif)';
             statusEl.style.display = 'none';
             resultEl.style.display = 'none';
 
             try {
-                // MENEMBAK CUSTOM ENDPOINT SESUAI IDE LU
                 const response = await fetch('/api/custom-bypass', {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -129,10 +149,43 @@
                         
                         resultEl.style.display = 'block';
                         resultEl.textContent = JSON.stringify(data, null, 2);
+
+                        // ==========================================
+                        // JALANKAN ANIMASI GOL SADIS!
+                        // ==========================================
+                        if (data.statusSekarang.includes("NYALA")) {
+                            // Tampilkan Cangcut Terbang
+                            document.getElementById('cangcut-container').style.display = 'block';
+                            // Tampilkan Teks GOL
+                            document.getElementById('gol-text').style.display = 'block';
+
+                            // Atur posisi random biar makin gila
+                            document.getElementById('cangcut1').style.left = '10%';
+                            document.getElementById('cangcut1').style.animationDelay = '0s';
+                            
+                            document.getElementById('cangcut2').style.left = '40%';
+                            document.getElementById('cangcut2').style.animationDelay = '1.5s';
+                            
+                            document.getElementById('cangcut3').style.left = '70%';
+                            document.getElementById('cangcut3').style.animationDelay = '3s';
+
+                            // (Opsional) Mainkan suara kemenangan kalau dukung browser
+                            try {
+                                let audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                                let osc = audioCtx.createOscillator();
+                                osc.type = 'sawtooth';
+                                osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+                                osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.5);
+                                osc.connect(audioCtx.destination);
+                                osc.start();
+                                osc.stop(audioCtx.currentTime + 1);
+                            } catch(e) {}
+                        }
+
                     } else {
                         statusEl.style.display = 'block';
                         statusEl.className = "status-box error";
-                        statusEl.textContent = "Gagal: " + (data.error || "Error tidak diketahui");
+                        statusEl.textContent = "Gagal: " + (data.message || data.error || "Error tidak diketahui");
                         
                         resultEl.style.display = 'block';
                         resultEl.textContent = JSON.stringify(data, null, 2);
