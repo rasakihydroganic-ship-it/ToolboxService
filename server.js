@@ -23,52 +23,56 @@ app.post('/api/custom-bypass', async (req, res) => {
             return res.status(400).json({ error: 'Place ID tidak valid.' });
         }
 
-        // 2. ENDPOINT CACHE BYPASS (Kadang WAF nggak ngecek jalur ini)
-        const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration?updateMask=permissions.IsThirdPartyAssetAllowed&_=${Date.now()}`;
+        // 2. ENDPOINT LAMA (V1) - Biasanya WAF-nya lebih longgar
+        const configUrl = `https://develop.roblox.com/v1/universes/${universeId}/configuration`;
 
-        // 3. HEADER MACINTOSH (Nyamar jadi Safari di Mac)
+        // 3. HEADER ROKET (Spoof IP + Browser)
         let headers = {
             'Cookie': `.ROBLOSECURITY=${cookie}`,
             'Content-Type': 'application/json',
-            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
             'Origin': 'https://create.roblox.com',
             'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`,
-            'Cache-Control': 'no-cache',
-            'Pragma': 'no-cache'
+            // TRIK SPOOF IP (Biar Roblox ngira request dari internal mereka)
+            'X-Forwarded-For': '127.0.0.1',
+            'X-Real-IP': '127.0.0.1'
         };
 
-        // 4. Payload Resmi
+        // 4. Payload format V1 (Flat, kadang V1 nggak butuh nested)
         const payload = {
-            permissions: {
-                IsThirdPartyAssetAllowed: true
-            }
+            "isThirdPartyAssetAllowed": true
         };
 
-        // 5. Ambil CSRF Token (Pancingan)
+        // 5. Ambil CSRF Token
         let csrfToken = "";
         try {
-            const getRes = await axios.get(`https://develop.roblox.com/v2/universes/${universeId}/configuration`, {
+            const getRes = await axios.get(configUrl, {
                 headers: headers,
-                validateStatus: (status) => status === 403
+                validateStatus: (status) => status === 403 || status === 200
             });
             csrfToken = getRes.headers['x-csrf-token'];
         } catch (e) {}
 
         if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
 
-        // 6. TEMBAK PAKAI POST (Kadang PATCH diblokir, POST nggak)
-        let response = await axios.post(configUrl, payload, {
-            headers: headers,
-            validateStatus: (status) => status < 500
-        });
+        // 6. TEMBAK ROKET (Coba PATCH dulu, kalau gagal POST)
+        let response;
+        try {
+            response = await axios.patch(configUrl, payload, { headers, validateStatus: (s) => s < 500 });
+        } catch (err) {
+            response = await axios.post(configUrl, payload, { headers, validateStatus: (s) => s < 500 });
+        }
 
         // 7. Cek Hasil
         if (response.status === 200 || response.status === 204) {
-            const cek = await axios.get(`https://develop.roblox.com/v2/universes/${universeId}/configuration`, { headers });
-            const isAktif = cek.data.permissions?.IsThirdPartyAssetAllowed;
+            const cek = await axios.get(configUrl, { headers });
+            // Cek di root atau nested
+            const isAktif = cek.data.isThirdPartyAssetAllowed || cek.data.IsThirdPartyAssetAllowed || cek.data.permissions?.IsThirdPartyAssetAllowed;
             
             if (isAktif) {
-                return res.json({ success: true, message: `🔥 JACKPOT! WAF Roblox Tembus!`, statusSekarang: "✅ NYALA (True)" });
+                return res.json({ success: true, message: `🔥 ROKET BERHASIL! BENTENG ROBLOX HANCUR!`, statusSekarang: "✅ NYALA (True)" });
+            } else {
+                return res.status(400).json({ success: false, message: "Endpoint jalan, tapi Roblox bohong (False).", statusSekarang: "❌ MATI (False)" });
             }
         }
         
@@ -76,7 +80,7 @@ app.post('/api/custom-bypass', async (req, res) => {
 
     } catch (error) {
         res.status(500).json({ 
-            error: 'Roblox nolak kita.', 
+            error: 'Roket kita ditembak jatuh WAF Roblox.', 
             details: error.response?.data || error.message 
         });
     }
