@@ -1,9 +1,11 @@
 const express = require('express');
 const axios = require('axios');
+const path = require('path');
 const app = express();
-app.use(express.json());
 
-const ROBLOX_API_BASE = 'https://develop.roblox.com';
+app.use(express.json());
+// Menyajikan file HTML dari folder public
+app.use(express.static(path.join(__dirname, 'public')));
 
 app.post('/api/enable-third-party', async (req, res) => {
     const { cookie, placeId } = req.body;
@@ -12,52 +14,49 @@ app.post('/api/enable-third-party', async (req, res) => {
         return res.status(400).json({ error: 'Cookie dan Place ID wajib diisi.' });
     }
 
+    const url = `https://develop.roblox.com/v2/places/${placeId}`;
+    const headers = {
+        'Cookie': `.ROBLOSECURITY=${cookie}`,
+        'Content-Type': 'application/json'
+    };
+    const payload = { IsThirdPartyAssetAllowed: true };
+
     try {
-        // Langkah 1: Dapatkan CSRF Token
-        const getResponse = await axios.get(`${ROBLOX_API_BASE}/v2/places/${placeId}`, {
-            headers: { 'Cookie': `.ROBLOSECURITY=${cookie}` },
-            validateStatus: (status) => status < 500, // Tangani 403 secara manual
+        // PERCOBAAN PERTAMA: Langsung PATCH
+        let response = await axios.patch(url, payload, {
+            headers: headers,
+            validateStatus: (status) => status < 500 // Tangani 403 secara manual
         });
 
-        let csrfToken = getResponse.headers['x-csrf-token'];
-        if (!csrfToken && getResponse.status === 403) {
-            // Terkadang token ada di respons error
-            csrfToken = getResponse.headers['x-csrf-token'];
-        }
-        if (!csrfToken) {
-            // Jika masih tidak ada, coba request POST kosong untuk memicu token
-            const csrfResponse = await axios.post(`${ROBLOX_API_BASE}/v2/places/${placeId}`, {}, {
-                headers: { 'Cookie': `.ROBLOSECURITY=${cookie}` },
-                validateStatus: (status) => status === 403,
-            });
-            csrfToken = csrfResponse.headers['x-csrf-token'];
-        }
-
-        if (!csrfToken) {
-            return res.status(500).json({ error: 'Gagal mendapatkan CSRF Token dari Roblox.' });
-        }
-
-        // Langkah 2: Kirim PATCH untuk mengaktifkan setting
-        const patchResponse = await axios.patch(
-            `${ROBLOX_API_BASE}/v2/places/${placeId}`,
-            { IsThirdPartyAssetAllowed: true },
-            {
+        // Jika 403, berarti butuh CSRF Token. Ambil token dari header, lalu kirim ulang.
+        if (response.status === 403 && response.headers['x-csrf-token']) {
+            const csrfToken = response.headers['x-csrf-token'];
+            
+            response = await axios.patch(url, payload, {
                 headers: {
-                    'Cookie': `.ROBLOSECURITY=${cookie}`,
-                    'X-CSRF-TOKEN': csrfToken,
-                    'Content-Type': 'application/json',
-                },
-            }
-        );
+                    ...headers,
+                    'X-CSRF-TOKEN': csrfToken
+                }
+            });
+        }
 
-        res.json({ success: true, data: patchResponse.data });
+        // Jika masih gagal (misal cookie invalid)
+        if (response.status !== 200) {
+            throw new Error(`Roblox API Error: ${response.status} - ${JSON.stringify(response.data)}`);
+        }
+
+        res.json({ success: true, message: 'Berhasil diaktifkan!', data: response.data });
+
     } catch (error) {
-        console.error(error.response?.data || error.message);
-        res.status(500).json({
-            error: 'Gagal mengaktifkan setting.',
-            details: error.response?.data || error.message,
+        console.error("Error Backend:", error.message);
+        // Selalu kirim JSON jika error agar frontend tidak crash
+        res.status(500).json({ 
+            error: 'Gagal mengaktifkan setting.', 
+            details: error.response?.data || error.message 
         });
     }
 });
 
-app.listen(3000, () => console.log('Server berjalan di http://localhost:3000'));
+// Gunakan PORT dari Railway, atau 3000 untuk lokal
+const PORT = process.env.PORT || 3000;
+app.listen(PORT, () => console.log(`Server berjalan di port ${PORT}`));
