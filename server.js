@@ -1,7 +1,6 @@
 const express = require('express');
 const axios = require('axios');
 const path = require('path');
-const { HttpsProxyAgent } = require('https-proxy-agent');
 const app = express();
 
 app.use(express.json());
@@ -15,6 +14,7 @@ app.post('/api/custom-bypass', async (req, res) => {
     }
 
     try {
+        // 1. Dapatkan Universe ID
         let universeId;
         try {
             const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
@@ -23,69 +23,104 @@ app.post('/api/custom-bypass', async (req, res) => {
             return res.status(400).json({ error: 'Place ID tidak valid.' });
         }
 
-        const proxies = [null, 'http://172.67.137.235:80', 'http://104.16.132.229:80'];
-        let success = false;
-        let lastError = "";
+        let headers = {
+            'Cookie': `.ROBLOSECURITY=${cookie}`,
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+            'Origin': 'https://create.roblox.com',
+            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
+        };
 
-        for (let i = 0; i < proxies.length; i++) {
-            const agent = proxies[i] ? new HttpsProxyAgent(proxies[i]) : undefined;
+        const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
 
-            let headers = {
-                'Cookie': `.ROBLOSECURITY=${cookie}`,
-                'Content-Type': 'application/json',
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-                'Origin': 'https://create.roblox.com',
-                'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
-            };
-
-            const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
-
-            // KITA COBA 3 FORMAT PAYLOAD YANG BERBEDA
-            const payloads = [
-                // Format 1: JSON Patch (Paling sering dipakai internal Roblox)
-                [{ op: "replace", path: "/permissions/IsThirdPartyAssetAllowed", value: true }],
-                // Format 2: Nested murni
-                { permissions: { IsThirdPartyAssetAllowed: true } },
-                // Format 3: Lowercase
-                { permissions: { isThirdPartyAssetAllowed: true } }
-            ];
-
-            for (let p = 0; p < payloads.length; p++) {
-                const payload = payloads[p];
-                try {
-                    const getRes = await axios.get(configUrl, { headers, httpsAgent: agent, validateStatus: (s) => s === 403 || s === 200 });
-                    if (getRes.headers['x-csrf-token']) {
-                        headers['X-CSRF-TOKEN'] = getRes.headers['x-csrf-token'];
-                    }
-
-                    let resPatch = await axios.patch(configUrl, payload, { headers, httpsAgent: agent, validateStatus: (s) => s < 500 });
-
-                    if (resPatch.status === 200) {
-                        const cek = await axios.get(configUrl, { headers, httpsAgent: agent });
-                        const isAktif = cek.data.permissions?.IsThirdPartyAssetAllowed || cek.data.IsThirdPartyAssetAllowed;
-                        
-                        if (isAktif) {
-                            success = true;
-                            break; 
-                        } else {
-                            lastError = `Format ${p+1} jalan tapi False.`;
-                        }
-                    } else {
-                        lastError = `Format ${p+1} Error: ${resPatch.status}`;
-                    }
-                } catch (err) {
-                    lastError = `Format ${p+1} Exception: ${err.message}`;
-                }
+        // ==========================================
+        // 5 FORMAT PAYLOAD (KITA TEMBAK SATU-SATU)
+        // ==========================================
+        const formats = [
+            { 
+                name: "Format 1 (Settings + Permissions)", 
+                payload: { settings: { permissions: { IsThirdPartyAssetAllowed: true } } } 
+            },
+            { 
+                name: "Format 2 (Permissions Saja)", 
+                payload: { permissions: { IsThirdPartyAssetAllowed: true } } 
+            },
+            { 
+                name: "Format 3 (JSON Patch Array)", 
+                payload: [{ op: "replace", path: "/settings/permissions/IsThirdPartyAssetAllowed", value: true }] 
+            },
+            { 
+                name: "Format 4 (Flat / Langsung)", 
+                payload: { IsThirdPartyAssetAllowed: true } 
+            },
+            { 
+                name: "Format 5 (Lowercase)", 
+                payload: { settings: { permissions: { isThirdPartyAssetAllowed: true } } } 
             }
-            if (success) break;
+        ];
+
+        let isSuccess = false;
+        let lastError = "";
+        let successFormatName = "";
+
+        for (let i = 0; i < formats.length; i++) {
+            const format = formats[i];
+            console.log(`Mencoba ${format.name}...`);
+
+            try {
+                // Ambil CSRF Token baru setiap kali ganti format
+                const getRes = await axios.get(configUrl, { 
+                    headers: headers, 
+                    validateStatus: (s) => s === 403 || s === 200 
+                });
+                
+                let reqHeaders = { ...headers };
+                if (getRes.headers['x-csrf-token']) {
+                    reqHeaders['X-CSRF-TOKEN'] = getRes.headers['x-csrf-token'];
+                }
+
+                // Tembak PATCH
+                let response = await axios.patch(configUrl, format.payload, { 
+                    headers: reqHeaders, 
+                    validateStatus: (s) => s < 500 
+                });
+
+                // Kalau 200 OK, cek statusnya
+                if (response.status === 200) {
+                    const cek = await axios.get(configUrl, { headers: reqHeaders });
+                    
+                    // Cek di berbagai kemungkinan posisi
+                    const data = cek.data;
+                    const isAktif = data.settings?.permissions?.IsThirdPartyAssetAllowed || 
+                                    data.permissions?.IsThirdPartyAssetAllowed || 
+                                    data.IsThirdPartyAssetAllowed || 
+                                    data.isThirdPartyAssetAllowed;
+                    
+                    if (isAktif) {
+                        isSuccess = true;
+                        successFormatName = format.name;
+                        break; // KELUAR LOOP KARENA SUKSES!
+                    } else {
+                        lastError = `${format.name}: 200 OK, tapi status di server False.`;
+                    }
+                } else {
+                    lastError = `${format.name}: Gagal (Status ${response.status})`;
+                }
+            } catch (err) {
+                lastError = `${format.name}: Exception - ${err.message}`;
+            }
         }
 
-        if (success) {
-            return res.json({ success: true, message: `🔥 JACKPOT! FORMAT DITERIMA!`, statusSekarang: "✅ NYALA (True)" });
+        if (isSuccess) {
+            return res.json({ 
+                success: true, 
+                message: `🔥 JACKPOT! Format tembus: ${successFormatName}`, 
+                statusSekarang: "✅ NYALA (True)" 
+            });
         } else {
             return res.status(400).json({ 
                 success: false, 
-                message: `Cangcut Terancam. Error: ${lastError}`, 
+                message: `Semua format ditolak. Error terakhir: ${lastError}`, 
                 statusSekarang: "❌ MATI (False)" 
             });
         }
