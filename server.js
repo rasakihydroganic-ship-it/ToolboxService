@@ -23,6 +23,10 @@ app.post('/api/custom-bypass', async (req, res) => {
             return res.status(400).json({ error: 'Place ID tidak valid.' });
         }
 
+        // 2. Endpoint Asli Roblox
+        const targetUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
+
+        // 3. Headers Spoofing (Biar dikira browser beneran)
         let headers = {
             'Cookie': `.ROBLOSECURITY=${cookie}`,
             'Content-Type': 'application/json',
@@ -31,96 +35,80 @@ app.post('/api/custom-bypass', async (req, res) => {
             'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
         };
 
-        const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
-
-        // ==========================================
-        // 5 FORMAT PAYLOAD (KITA TEMBAK SATU-SATU)
-        // ==========================================
-        const formats = [
-            { 
-                name: "Format 1 (Settings + Permissions)", 
-                payload: { settings: { permissions: { IsThirdPartyAssetAllowed: true } } } 
-            },
-            { 
-                name: "Format 2 (Permissions Saja)", 
-                payload: { permissions: { IsThirdPartyAssetAllowed: true } } 
-            },
-            { 
-                name: "Format 3 (JSON Patch Array)", 
-                payload: [{ op: "replace", path: "/settings/permissions/IsThirdPartyAssetAllowed", value: true }] 
-            },
-            { 
-                name: "Format 4 (Flat / Langsung)", 
-                payload: { IsThirdPartyAssetAllowed: true } 
-            },
-            { 
-                name: "Format 5 (Lowercase)", 
-                payload: { settings: { permissions: { isThirdPartyAssetAllowed: true } } } 
+        // 4. PAYLOAD "Kitab Suci"
+        const payload = { 
+            settings: {
+                permissions: {
+                    IsThirdPartyAssetAllowed: true
+                }
             }
+        };
+
+        // 5. Kumpulan Proxy Web Unblocker (Gratisan)
+        // Kita suruh proxy ini yang nembak Roblox, bukan Railway kita
+        const proxyUrls = [
+            `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`,
+            `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
+            `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}`
         ];
 
         let isSuccess = false;
         let lastError = "";
-        let successFormatName = "";
 
-        for (let i = 0; i < formats.length; i++) {
-            const format = formats[i];
-            console.log(`Mencoba ${format.name}...`);
+        for (let i = 0; i < proxyUrls.length; i++) {
+            const proxyUrl = proxyUrls[i];
+            console.log(`\n[Mencoba Proxy ${i+1}: ${proxyUrl.split('/')[2]}]`);
 
             try {
-                // Ambil CSRF Token baru setiap kali ganti format
-                const getRes = await axios.get(configUrl, { 
-                    headers: headers, 
-                    validateStatus: (s) => s === 403 || s === 200 
-                });
-                
-                let reqHeaders = { ...headers };
-                if (getRes.headers['x-csrf-token']) {
-                    reqHeaders['X-CSRF-TOKEN'] = getRes.headers['x-csrf-token'];
-                }
+                // Ambil CSRF Token lewat proxy
+                let csrfToken = "";
+                try {
+                    const getRes = await axios.get(proxyUrl, { headers, validateStatus: (s) => s === 403 || s === 200 });
+                    if (getRes.headers['x-csrf-token']) csrfToken = getRes.headers['x-csrf-token'];
+                } catch (e) {}
 
-                // Tembak PATCH
-                let response = await axios.patch(configUrl, format.payload, { 
-                    headers: reqHeaders, 
+                if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
+
+                // Tembak lewat proxy pakai POST (kadang proxy ngeblokir PATCH)
+                let response = await axios.post(proxyUrl, payload, { 
+                    headers: { ...headers, 'X-HTTP-Method-Override': 'PATCH' }, 
                     validateStatus: (s) => s < 500 
                 });
 
-                // Kalau 200 OK, cek statusnya
+                // Kalau POST gagal, coba PATCH
+                if (response.status !== 200) {
+                    response = await axios.patch(proxyUrl, payload, { 
+                        headers: headers, 
+                        validateStatus: (s) => s < 500 
+                    });
+                }
+
                 if (response.status === 200) {
-                    const cek = await axios.get(configUrl, { headers: reqHeaders });
-                    
-                    // Cek di berbagai kemungkinan posisi
+                    // Cek status terbaru lewat proxy
+                    const cek = await axios.get(proxyUrl, { headers });
                     const data = cek.data;
-                    const isAktif = data.settings?.permissions?.IsThirdPartyAssetAllowed || 
-                                    data.permissions?.IsThirdPartyAssetAllowed || 
-                                    data.IsThirdPartyAssetAllowed || 
-                                    data.isThirdPartyAssetAllowed;
-                    
+                    const isAktif = data.settings?.permissions?.IsThirdPartyAssetAllowed || data.permissions?.IsThirdPartyAssetAllowed;
+
                     if (isAktif) {
                         isSuccess = true;
-                        successFormatName = format.name;
-                        break; // KELUAR LOOP KARENA SUKSES!
+                        break;
                     } else {
-                        lastError = `${format.name}: 200 OK, tapi status di server False.`;
+                        lastError = `Proxy ${i+1} jalan, tapi status False.`;
                     }
                 } else {
-                    lastError = `${format.name}: Gagal (Status ${response.status})`;
+                    lastError = `Proxy ${i+1} Status: ${response.status}`;
                 }
             } catch (err) {
-                lastError = `${format.name}: Exception - ${err.message}`;
+                lastError = `Proxy ${i+1} Error: ${err.message}`;
             }
         }
 
         if (isSuccess) {
-            return res.json({ 
-                success: true, 
-                message: `🔥 JACKPOT! Format tembus: ${successFormatName}`, 
-                statusSekarang: "✅ NYALA (True)" 
-            });
+            return res.json({ success: true, message: `🔥 JACKPOT! WEB PROXY BERHASIL TEMBUS!`, statusSekarang: "✅ NYALA (True)" });
         } else {
             return res.status(400).json({ 
                 success: false, 
-                message: `Semua format ditolak. Error terakhir: ${lastError}`, 
+                message: `Semua Proxy Gagal. Error: ${lastError}`, 
                 statusSekarang: "❌ MATI (False)" 
             });
         }
