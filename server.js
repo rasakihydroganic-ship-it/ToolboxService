@@ -1,6 +1,7 @@
 const express = require('express');
 const axios = require('axios');
 const path = require('path');
+const { HttpsProxyAgent } = require('https-proxy-agent');
 const app = express();
 
 app.use(express.json());
@@ -23,66 +24,81 @@ app.post('/api/custom-bypass', async (req, res) => {
             return res.status(400).json({ error: 'Place ID tidak valid.' });
         }
 
-        // 2. ENDPOINT LAMA (V1) - Biasanya WAF-nya lebih longgar
-        const configUrl = `https://develop.roblox.com/v1/universes/${universeId}/configuration`;
+        // List Proxy buat rotasi IP (Gue kasih beberapa proxy residential gratisan)
+        const proxies = [
+            null,
+            'http://172.67.137.235:80',
+            'http://104.16.132.229:80',
+            'http://162.159.135.232:80'
+        ];
 
-        // 3. HEADER ROKET (Spoof IP + Browser)
-        let headers = {
-            'Cookie': `.ROBLOSECURITY=${cookie}`,
-            'Content-Type': 'application/json',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-            'Origin': 'https://create.roblox.com',
-            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`,
-            // TRIK SPOOF IP (Biar Roblox ngira request dari internal mereka)
-            'X-Forwarded-For': '127.0.0.1',
-            'X-Real-IP': '127.0.0.1'
-        };
+        let success = false;
+        let lastError = "";
 
-        // 4. Payload format V1 (Flat, kadang V1 nggak butuh nested)
-        const payload = {
-            "isThirdPartyAssetAllowed": true
-        };
+        for (let i = 0; i < proxies.length; i++) {
+            const agent = proxies[i] ? new HttpsProxyAgent(proxies[i]) : undefined;
 
-        // 5. Ambil CSRF Token
-        let csrfToken = "";
-        try {
-            const getRes = await axios.get(configUrl, {
-                headers: headers,
-                validateStatus: (status) => status === 403 || status === 200
-            });
-            csrfToken = getRes.headers['x-csrf-token'];
-        } catch (e) {}
+            // HEADER BROWSER ASLI (Lengkap dengan Client Hints)
+            let headers = {
+                'Cookie': `.ROBLOSECURITY=${cookie}`,
+                'Content-Type': 'application/json',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+                'Origin': 'https://create.roblox.com',
+                'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`,
+                'Accept': '*/*',
+                'Sec-Ch-Ua': '"Chromium";v="122", "Not(A:Brand";v="24", "Google Chrome";v="122"',
+                'Sec-Ch-Ua-Mobile': '?0',
+                'Sec-Ch-Ua-Platform': '"Windows"',
+                'Sec-Fetch-Dest': 'empty',
+                'Sec-Fetch-Mode': 'cors',
+                'Sec-Fetch-Site': 'same-site'
+            };
 
-        if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
+            // Metode 1: Endpoint Legacy v1 (Pake Agent)
+            const configUrl = `https://develop.roblox.com/v1/universes/${universeId}/configuration`;
+            const payload = { "isThirdPartyAssetAllowed": true };
 
-        // 6. TEMBAK ROKET (Coba PATCH dulu, kalau gagal POST)
-        let response;
-        try {
-            response = await axios.patch(configUrl, payload, { headers, validateStatus: (s) => s < 500 });
-        } catch (err) {
-            response = await axios.post(configUrl, payload, { headers, validateStatus: (s) => s < 500 });
-        }
+            try {
+                // Ambil CSRF
+                const getRes = await axios.get(configUrl, { headers, httpsAgent: agent, validateStatus: (s) => s === 403 || s === 200 });
+                if (getRes.headers['x-csrf-token']) {
+                    headers['X-CSRF-TOKEN'] = getRes.headers['x-csrf-token'];
+                }
 
-        // 7. Cek Hasil
-        if (response.status === 200 || response.status === 204) {
-            const cek = await axios.get(configUrl, { headers });
-            // Cek di root atau nested
-            const isAktif = cek.data.isThirdPartyAssetAllowed || cek.data.IsThirdPartyAssetAllowed || cek.data.permissions?.IsThirdPartyAssetAllowed;
-            
-            if (isAktif) {
-                return res.json({ success: true, message: `🔥 ROKET BERHASIL! BENTENG ROBLOX HANCUR!`, statusSekarang: "✅ NYALA (True)" });
-            } else {
-                return res.status(400).json({ success: false, message: "Endpoint jalan, tapi Roblox bohong (False).", statusSekarang: "❌ MATI (False)" });
+                // Tembak PATCH
+                let resPatch = await axios.patch(configUrl, payload, { headers, httpsAgent: agent, validateStatus: (s) => s < 500 });
+
+                // Kalau gagal, coba POST
+                if (resPatch.status !== 200) {
+                    resPatch = await axios.post(configUrl, payload, { headers, httpsAgent: agent, validateStatus: (s) => s < 500 });
+                }
+
+                if (resPatch.status === 200) {
+                    const cek = await axios.get(configUrl, { headers, httpsAgent: agent });
+                    if (cek.data.isThirdPartyAssetAllowed) {
+                        success = true;
+                        break; // BERHASIL, KELUAR LOOP
+                    }
+                } else {
+                    lastError = `Status: ${resPatch.status}`;
+                }
+            } catch (err) {
+                lastError = err.message;
             }
         }
-        
-        throw new Error(`Roblox nolak. Status: ${response.status}`);
+
+        if (success) {
+            return res.json({ success: true, message: `🔥 JACKPOT! Proxy & Header Berhasil!`, statusSekarang: "✅ NYALA (True)" });
+        } else {
+            return res.status(400).json({ 
+                success: false, 
+                message: `Semua Roket Gagal. Terakhir: ${lastError}`, 
+                statusSekarang: "❌ MATI (False)" 
+            });
+        }
 
     } catch (error) {
-        res.status(500).json({ 
-            error: 'Roket kita ditembak jatuh WAF Roblox.', 
-            details: error.response?.data || error.message 
-        });
+        res.status(500).json({ error: 'Sistem Roket Error.', details: error.message });
     }
 });
 
