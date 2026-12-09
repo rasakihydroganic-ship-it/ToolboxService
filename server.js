@@ -13,166 +13,82 @@ app.post('/api/enable-third-party', async (req, res) => {
         return res.status(400).json({ error: 'Cookie dan Place ID wajib diisi.' });
     }
 
+    // HEADERS PENYAMARAN BROWSER
     const headers = {
         'Cookie': `.ROBLOSECURITY=${cookie}`,
-        'Content-Type': 'application/json'
+        'Content-Type': 'application/json',
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+        'Origin': 'https://create.roblox.com',
+        'Referer': 'https://create.roblox.com/',
+        'Accept': 'application/json, text/plain, */*'
     };
 
-    // 1. Dapatkan Universe ID terlebih dahulu
-    let universeId = placeId;
     try {
-        const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
-        universeId = uniRes.data.universeId;
-        console.log(`[INFO] Universe ID didapatkan: ${universeId}`);
-    } catch (err) {
-        console.log("[INFO] Gagal convert ID, mencoba asumsi Place ID == Universe ID");
-    }
-
-    // ==========================================
-    // GENERATOR 100 FALLBACK
-    // ==========================================
-    const attempts = [];
-    
-    // Daftar URL dasar yang akan kita tembak
-    const baseUrls = [
-        `https://develop.roblox.com/v2/universes/${universeId}/settings`,
-        `https://develop.roblox.com/v1/universes/${universeId}/configuration`,
-        `https://develop.roblox.com/v2/universes/${universeId}`,
-        `https://develop.roblox.com/v1/universes/${universeId}`,
-        `https://apis.roblox.com/universes/v1/universes/${universeId}/configuration`,
-        `https://develop.roblox.com/v2/places/${placeId}`,
-        `https://develop.roblox.com/v1/places/${placeId}`,
-        `https://games.roblox.com/v1/games/${universeId}/settings`,
-        `https://games.roblox.com/v1/games/${universeId}`,
-        `https://apis.roblox.com/universes/v1/places/${placeId}/universe`
-    ];
-
-    // Daftar Format Payload
-    const payloads = [
-        { permissions: { IsThirdPartyAssetAllowed: true, IsThirdPartyPurchaseAllowed: true } },
-        { IsThirdPartyAssetAllowed: true },
-        { isThirdPartyAssetAllowed: true },
-        { permissions: { isThirdPartyAssetAllowed: true } },
-        { settings: { permissions: { IsThirdPartyAssetAllowed: true } } },
-        { universeSettings: { isThirdPartyAssetAllowed: true } },
-        { data: { IsThirdPartyAssetAllowed: true } },
-        [{ op: "replace", path: "/permissions/IsThirdPartyAssetAllowed", value: true }],
-        [{ op: "add", path: "/permissions/IsThirdPartyAssetAllowed", value: true }],
-        { permissions: { IsThirdPartyAssetAllowed: true }, playability: "Playable" } // Payload campuran
-    ];
-
-    // Daftar Method
-    const methods = ['patch', 'post', 'put'];
-
-    // Daftar Query Strings Tambahan
-    const queryStrings = [
-        '', 
-        '?updateMask=permissions.isThirdPartyAssetAllowed', 
-        '?updateMask=isThirdPartyAssetAllowed',
-        '?update_mask=permissions.isThirdPartyAssetAllowed'
-    ];
-
-    // Gabungkan semuanya menjadi kombinasi (maksimal 100)
-    let count = 0;
-    for (const method of methods) {
-        for (const url of baseUrls) {
-            for (const payload of payloads) {
-                for (const qs of queryStrings) {
-                    if (count >= 100) break;
-                    
-                    // Hindari duplikasi request GET di endpoint GET
-                    if (method === 'get') continue;
-
-                    attempts.push({
-                        name: `F-${count+1}: ${method.toUpperCase()} | ${url.split('/')[2]}${qs ? ' + QS' : ''}`,
-                        method: method,
-                        url: url + qs,
-                        payload: payload
-                    });
-                    count++;
-                }
-                if (count >= 100) break;
-            }
-            if (count >= 100) break;
-        }
-        if (count >= 100) break;
-    }
-
-    let lastErrorDetails = null;
-
-    // ==========================================
-    // LOOPING 100 FALLBACK
-    // ==========================================
-    for (let i = 0; i < attempts.length; i++) {
-        const attempt = attempts[i];
-        console.log(`\n[Mencoba ${attempt.name}]`);
-        
+        // 1. Konversi Place ID ke Universe ID (Lewat RoProxy)
+        let universeId;
         try {
-            let response = await axios({
-                method: attempt.method,
-                url: attempt.url,
-                data: attempt.payload,
-                headers: headers,
-                validateStatus: (status) => status < 500 
-            });
-
-            // Handle CSRF Token
-            if (response.status === 403 && response.headers['x-csrf-token']) {
-                response = await axios({
-                    method: attempt.method,
-                    url: attempt.url,
-                    data: attempt.payload,
-                    headers: {
-                        ...headers,
-                        'X-CSRF-TOKEN': response.headers['x-csrf-token']
-                    }
-                });
-            }
-
-            if (response.status >= 200 && response.status < 300) {
-                // Jika request sukses, cek status terbaru
-                let cekStatus;
-                try {
-                    const getUrl = `https://develop.roblox.com/v2/universes/${universeId}/settings`;
-                    cekStatus = await axios.get(getUrl, { headers });
-                } catch (e) {
-                    cekStatus = { data: {} }; // Abaikan jika gagal cek
-                }
-                
-                const data = cekStatus.data;
-                const isAktif = data.IsThirdPartyAssetAllowed || 
-                                data.isThirdPartyAssetAllowed || 
-                                (data.permissions && data.permissions.IsThirdPartyAssetAllowed) ||
-                                (data.settings && data.settings.permissions && data.settings.permissions.IsThirdPartyAssetAllowed);
-
-                if (isAktif === true) {
-                    return res.json({ 
-                        success: true, 
-                        message: `🎉 JACKPOT! Fallback ke-${i+1} (${attempt.name}) BERHASIL!`, 
-                        statusSekarang: "✅ NYALA (True)" 
-                    });
-                } else {
-                    console.log(`Fallback ${i+1} status OK, tapi hasil False.`);
-                    lastErrorDetails = `Fallback ${i+1} request OK, tapi status di server tidak berubah.`;
-                }
-            } else {
-                console.log(`Fallback ${i+1} gagal: Status ${response.status}`);
-                lastErrorDetails = response.data;
-            }
-
+            const uniRes = await axios.get(`https://apis.roproxy.com/universes/v1/places/${placeId}/universe`, { headers });
+            universeId = uniRes.data.universeId;
         } catch (err) {
-            console.log(`Fallback ${i+1} error: ${err.message}`);
-            lastErrorDetails = err.response?.data || err.message;
+            return res.status(400).json({ error: 'Gagal mendapatkan Universe ID lewat Proxy. Pastikan Place ID benar.' });
         }
-    }
 
-    // Jika semua 100 Fallback GAGAL
-    res.status(400).json({ 
-        success: false, 
-        error: 'Gagal total di semua 100 Fallback. Roblox telah mengunci API ini secara permanen untuk cookie.', 
-        details: lastErrorDetails,
-        statusSekarang: "❌ MATI/GAGAL (False)"
-    });
+        // 2. Endpoint Konfigurasi (LEWAT PROXY)
+        const configUrl = `https://develop.roproxy.com/v2/universes/${universeId}/configuration`;
+
+        // 3. Payload Resmi (IsThirdPartyAssetAllowed di dalam permissions)
+        const payload = {
+            permissions: {
+                IsThirdPartyAssetAllowed: true
+            }
+        };
+
+        // 4. Ambil CSRF Token dari Proxy
+        let csrfToken = "";
+        try {
+            const getRes = await axios.get(configUrl, {
+                headers: headers,
+                validateStatus: (status) => status === 403 || status === 200
+            });
+            if (getRes.headers['x-csrf-token']) {
+                csrfToken = getRes.headers['x-csrf-token'];
+            }
+        } catch (e) {
+            console.log("Gagal ambil CSRF token dari proxy:", e.message);
+        }
+
+        if (csrfToken) {
+            headers['X-CSRF-TOKEN'] = csrfToken;
+        }
+
+        // 5. Tembak PATCH (Lewat Proxy)
+        const response = await axios.patch(configUrl, payload, {
+            headers: headers,
+            validateStatus: (status) => status < 500 
+        });
+
+        if (response.status !== 200) {
+            throw new Error(`Roblox Proxy Error: ${response.status} - ${JSON.stringify(response.data)}`);
+        }
+
+        // 6. Verifikasi Status Terbaru
+        const cekStatus = await axios.get(configUrl, { headers });
+        const permissions = cekStatus.data.permissions || {};
+        const isAktif = permissions.IsThirdPartyAssetAllowed === true;
+
+        res.json({
+            success: true,
+            message: `Diproses via Proxy. Universe ID: ${universeId}`,
+            statusSekarang: isAktif ? "✅ NYALA (True)" : "❌ MATI/GAGAL (False)"
+        });
+
+    } catch (error) {
+        console.error("Error Backend:", error.message);
+        res.status(500).json({
+            error: 'Gagal mengaktifkan setting via Proxy.',
+            details: error.response?.data || error.message
+        });
+    }
 });
 
 const PORT = process.env.PORT || 3000;
