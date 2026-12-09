@@ -13,55 +13,53 @@ app.post('/api/enable-third-party', async (req, res) => {
         return res.status(400).json({ error: 'Cookie dan Place ID wajib diisi.' });
     }
 
-    // HEADERS PENYAMARAN BROWSER
     const headers = {
         'Cookie': `.ROBLOSECURITY=${cookie}`,
         'Content-Type': 'application/json',
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
         'Origin': 'https://create.roblox.com',
-        'Referer': 'https://create.roblox.com/',
-        'Accept': 'application/json, text/plain, */*'
+        'Referer': 'https://create.roblox.com/'
     };
 
     try {
-        // 1. Konversi Place ID ke Universe ID (Lewat RoProxy)
+        // 1. Konversi Place ID ke Universe ID
         let universeId;
         try {
             const uniRes = await axios.get(`https://apis.roproxy.com/universes/v1/places/${placeId}/universe`, { headers });
             universeId = uniRes.data.universeId;
         } catch (err) {
-            return res.status(400).json({ error: 'Gagal mendapatkan Universe ID lewat Proxy. Pastikan Place ID benar.' });
+            return res.status(400).json({ error: 'Gagal mendapatkan Universe ID lewat Proxy.' });
         }
 
-        // 2. Endpoint Konfigurasi (LEWAT PROXY)
         const configUrl = `https://develop.roproxy.com/v2/universes/${universeId}/configuration`;
-
-        // 3. Payload Resmi (IsThirdPartyAssetAllowed di dalam permissions)
         const payload = {
             permissions: {
                 IsThirdPartyAssetAllowed: true
             }
         };
 
-        // 4. Ambil CSRF Token dari Proxy
+        // 2. Trik CSRF: Lakukan PATCH tanpa token untuk memancing token baru
         let csrfToken = "";
         try {
-            const getRes = await axios.get(configUrl, {
+            const errorResponse = await axios.patch(configUrl, payload, {
                 headers: headers,
-                validateStatus: (status) => status === 403 || status === 200
+                validateStatus: (status) => status === 403 // Kita sengaja menangkap error 403
             });
-            if (getRes.headers['x-csrf-token']) {
-                csrfToken = getRes.headers['x-csrf-token'];
+            // Ambil token dari header respons error
+            if (errorResponse.headers['x-csrf-token']) {
+                csrfToken = errorResponse.headers['x-csrf-token'];
             }
         } catch (e) {
-            console.log("Gagal ambil CSRF token dari proxy:", e.message);
+            console.log("Gagal memancing token:", e.message);
         }
 
-        if (csrfToken) {
-            headers['X-CSRF-TOKEN'] = csrfToken;
+        // 3. Kirim ulang PATCH dengan token yang baru didapat
+        if (!csrfToken) {
+            throw new Error("Gagal mendapatkan token CSRF dari Roblox Proxy.");
         }
 
-        // 5. Tembak PATCH (Lewat Proxy)
+        headers['X-CSRF-TOKEN'] = csrfToken;
+
         const response = await axios.patch(configUrl, payload, {
             headers: headers,
             validateStatus: (status) => status < 500 
@@ -71,7 +69,7 @@ app.post('/api/enable-third-party', async (req, res) => {
             throw new Error(`Roblox Proxy Error: ${response.status} - ${JSON.stringify(response.data)}`);
         }
 
-        // 6. Verifikasi Status Terbaru
+        // 4. Verifikasi Status
         const cekStatus = await axios.get(configUrl, { headers });
         const permissions = cekStatus.data.permissions || {};
         const isAktif = permissions.IsThirdPartyAssetAllowed === true;
