@@ -1,14 +1,10 @@
 const express = require('express');
 const axios = require('axios');
-const dns = require('dns');
 const path = require('path');
 const app = express();
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
-
-// Paksa Node.js pakai DNS Google/Cloudflare (Trik Bypass Routing)
-dns.setServers(['8.8.8.8', '1.1.1.1']);
 
 app.post('/api/custom-bypass', async (req, res) => {
     const { cookie, placeId } = req.body;
@@ -26,11 +22,12 @@ app.post('/api/custom-bypass', async (req, res) => {
     }
 
     // ==========================================
-    // FASE 1: COBA BYPASS (Kalau Cookie Diisi)
+    // JIKA COOKIE DIISI: PAKSA BYPASS
     // ==========================================
     if (cookie && cookie.trim() !== "") {
         try {
             const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
+            
             let headers = {
                 'Cookie': `.ROBLOSECURITY=${cookie}`,
                 'Content-Type': 'application/json',
@@ -39,9 +36,7 @@ app.post('/api/custom-bypass', async (req, res) => {
                 'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
             };
 
-            const payload = { settings: { permissions: { IsThirdPartyAssetAllowed: true } } };
-
-            // Ambil CSRF
+            // Ambil CSRF Token
             let csrfToken = "";
             try {
                 const getRes = await axios.get(configUrl, { headers, validateStatus: (s) => s === 403 || s === 200 });
@@ -50,41 +45,54 @@ app.post('/api/custom-bypass', async (req, res) => {
 
             if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
 
-            // Tembak
+            const payload = { settings: { permissions: { IsThirdPartyAssetAllowed: true } } };
+
+            // Tembak!
             let response = await axios.patch(configUrl, payload, { headers, validateStatus: (s) => s < 500 });
 
             if (response.status === 200) {
                 const cek = await axios.get(configUrl, { headers });
-                if (cek.data.settings?.permissions?.IsThirdPartyAssetAllowed || cek.data.permissions?.IsThirdPartyAssetAllowed) {
-                    return res.json({ success: true, message: `🔥 BYPASS BERHASIL!`, statusSekarang: "✅ NYALA (True)" });
+                const isAktif = cek.data.settings?.permissions?.IsThirdPartyAssetAllowed || cek.data.permissions?.IsThirdPartyAssetAllowed;
+                
+                if (isAktif) {
+                    return res.json({ success: true, message: `🔥 JACKPOT! BYPASS TEMBUS!`, statusSekarang: "✅ NYALA (True)" });
+                } else {
+                    return res.status(400).json({ success: false, message: "Format jalan, tapi Roblox ngeles (False).", statusSekarang: "❌ MATI (False)" });
                 }
+            } else {
+                // KALAU GAGAL, TAMPILIN ERROR ASLINYA (Bukan Info Game)
+                return res.status(400).json({ 
+                    success: false, 
+                    message: `Roblox Nolak Mentah-mentah!`, 
+                    detailError: response.data,
+                    statusSekarang: "❌ MATI (False)" 
+                });
             }
+
         } catch (error) {
-            console.log("Fase 1 (Bypass) gagal, lanjut ke Fase 2 (Info Checker).");
+            return res.status(500).json({ 
+                error: 'Koneksi ke Roblox Terputus.', 
+                details: error.message,
+                statusSekarang: "❌ MATI (False)"
+            });
         }
     }
 
     // ==========================================
-    // FASE 2: INFO CHECKER (Selalu Berhasil)
+    // JIKA COOKIE KOSONG: TAMPILIN INFO GAME
     // ==========================================
     try {
-        // Ambil info game publik (Nggak butuh cookie)
         const infoRes = await axios.get(`https://games.roblox.com/v1/games?universeIds=${universeId}`);
         const gameData = infoRes.data.data[0];
 
-        // Ambil info creator (Pembuat game)
-        const creatorRes = await axios.get(`https://apis.roblox.com/universes/v1/universes/${universeId}/creator`);
-        const creatorData = creatorRes.data;
-
         return res.json({ 
             success: true, 
-            message: `Bypass Gagal/Ditolak Roblox. Tapi ini Info Game lu:`,
-            statusSekarang: "⚠️ BYPASS GAGAL (403)",
+            message: `Cookie kosong. Menampilkan Info Game:`,
+            statusSekarang: "ℹ️ MODE INFO (Tanpa Cookie)",
             infoGame: {
                 Nama: gameData.name,
                 Pemain: gameData.playing,
                 Kunjungan: gameData.visits,
-                Pembuat: creatorData.creatorName || "Tidak diketahui",
                 Deskripsi: gameData.description || "Tidak ada deskripsi"
             }
         });
