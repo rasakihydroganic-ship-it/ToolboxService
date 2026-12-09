@@ -23,98 +23,67 @@ app.post('/api/custom-bypass', async (req, res) => {
             return res.status(400).json({ error: 'Place ID tidak valid.' });
         }
 
-        // 2. Endpoint Asli Roblox
-        const targetUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
+        // 2. Endpoint Alternatif (Games API)
+        // Kadang API games.roblox.com nggak punya proteksi WAF seketat develop.roblox.com
+        const targetUrl = `https://games.roblox.com/v1/games/${universeId}/settings`;
 
-        // 3. Headers Spoofing (Biar dikira browser beneran)
         let headers = {
             'Cookie': `.ROBLOSECURITY=${cookie}`,
             'Content-Type': 'application/json',
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-            'Origin': 'https://create.roblox.com',
-            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
+            'Origin': 'https://www.roblox.com',
+            'Referer': `https://www.roblox.com/games/${placeId}/`
         };
 
-        // 4. PAYLOAD "Kitab Suci"
+        // 3. Payload Kitab Suci (Kita coba format langsung)
         const payload = { 
-            settings: {
-                permissions: {
-                    IsThirdPartyAssetAllowed: true
-                }
-            }
+            IsThirdPartyAssetAllowed: true 
         };
 
-        // 5. Kumpulan Proxy Web Unblocker (Gratisan)
-        // Kita suruh proxy ini yang nembak Roblox, bukan Railway kita
-        const proxyUrls = [
-            `https://corsproxy.io/?${encodeURIComponent(targetUrl)}`,
-            `https://api.allorigins.win/raw?url=${encodeURIComponent(targetUrl)}`,
-            `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(targetUrl)}`
-        ];
+        // 4. Ambil CSRF Token
+        let csrfToken = "";
+        try {
+            const getRes = await axios.get(targetUrl, { headers, validateStatus: (s) => s === 403 || s === 200 });
+            if (getRes.headers['x-csrf-token']) csrfToken = getRes.headers['x-csrf-token'];
+        } catch (e) {}
 
-        let isSuccess = false;
-        let lastError = "";
+        if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
 
-        for (let i = 0; i < proxyUrls.length; i++) {
-            const proxyUrl = proxyUrls[i];
-            console.log(`\n[Mencoba Proxy ${i+1}: ${proxyUrl.split('/')[2]}]`);
+        // 5. Tembak! (PATCH)
+        let response = await axios.patch(targetUrl, payload, { 
+            headers: headers, 
+            validateStatus: (s) => s < 500 
+        });
 
-            try {
-                // Ambil CSRF Token lewat proxy
-                let csrfToken = "";
-                try {
-                    const getRes = await axios.get(proxyUrl, { headers, validateStatus: (s) => s === 403 || s === 200 });
-                    if (getRes.headers['x-csrf-token']) csrfToken = getRes.headers['x-csrf-token'];
-                } catch (e) {}
-
-                if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
-
-                // Tembak lewat proxy pakai POST (kadang proxy ngeblokir PATCH)
-                let response = await axios.post(proxyUrl, payload, { 
-                    headers: { ...headers, 'X-HTTP-Method-Override': 'PATCH' }, 
-                    validateStatus: (s) => s < 500 
+        // 6. Cek Hasil
+        if (response.status === 200 || response.status === 204) {
+            const cek = await axios.get(targetUrl, { headers });
+            // Cek status
+            const isAktif = cek.data.IsThirdPartyAssetAllowed || cek.data.isThirdPartyAssetAllowed;
+            
+            if (isAktif) {
+                return res.json({ success: true, message: `🔥 ENDPOINT GAMES TEMBUS!`, statusSekarang: "✅ NYALA (True)" });
+            } else {
+                return res.status(400).json({ 
+                    success: false, 
+                    message: "Endpoint games jalan, tapi status False (Roblox ngeyel).", 
+                    statusSekarang: "❌ MATI (False)" 
                 });
-
-                // Kalau POST gagal, coba PATCH
-                if (response.status !== 200) {
-                    response = await axios.patch(proxyUrl, payload, { 
-                        headers: headers, 
-                        validateStatus: (s) => s < 500 
-                    });
-                }
-
-                if (response.status === 200) {
-                    // Cek status terbaru lewat proxy
-                    const cek = await axios.get(proxyUrl, { headers });
-                    const data = cek.data;
-                    const isAktif = data.settings?.permissions?.IsThirdPartyAssetAllowed || data.permissions?.IsThirdPartyAssetAllowed;
-
-                    if (isAktif) {
-                        isSuccess = true;
-                        break;
-                    } else {
-                        lastError = `Proxy ${i+1} jalan, tapi status False.`;
-                    }
-                } else {
-                    lastError = `Proxy ${i+1} Status: ${response.status}`;
-                }
-            } catch (err) {
-                lastError = `Proxy ${i+1} Error: ${err.message}`;
             }
-        }
-
-        if (isSuccess) {
-            return res.json({ success: true, message: `🔥 JACKPOT! WEB PROXY BERHASIL TEMBUS!`, statusSekarang: "✅ NYALA (True)" });
         } else {
             return res.status(400).json({ 
                 success: false, 
-                message: `Semua Proxy Gagal. Error: ${lastError}`, 
+                message: `Status: ${response.status}`, 
+                details: response.data,
                 statusSekarang: "❌ MATI (False)" 
             });
         }
 
     } catch (error) {
-        res.status(500).json({ error: 'Sistem Error.', details: error.message });
+        res.status(500).json({ 
+            error: 'Endpoint Games Gagal.', 
+            details: error.response?.data || error.message 
+        });
     }
 });
 
