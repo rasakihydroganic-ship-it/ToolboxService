@@ -28,74 +28,66 @@ app.post('/api/custom-bypass', async (req, res) => {
             'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
         };
 
+        // 1. Tembak GET untuk cari token
+        let csrfToken = "";
+        try {
+            const getRes = await axios.get(url, { 
+                headers, 
+                validateStatus: (s) => s === 403 || s === 200 
+            });
+
+            // Cek di Header
+            csrfToken = getRes.headers['x-csrf-token'];
+
+            // Kalau nggak ada, cek di Cookie
+            if (!csrfToken && getRes.headers['set-cookie']) {
+                const cookies = getRes.headers['set-cookie'];
+                for (let c of cookies) {
+                    if (c.includes('XSRF-TOKEN')) {
+                        csrfToken = c.split('XSRF-TOKEN=')[1].split(';')[0];
+                    }
+                }
+            }
+
+            // Kalau nggak ada juga, cek di Body (kalau ada)
+            if (!csrfToken && getRes.data && getRes.data.csrfToken) {
+                csrfToken = getRes.data.csrfToken;
+            }
+
+        } catch (e) {}
+
+        if (!csrfToken) {
+            // Kalau masih nggak dapet token, kita coba tembak PATCH aja pake token asal-asalan
+            // Kadang Roblox nge-refresh token otomatis kalau kita nembak PATCH
+            csrfToken = "dummy_token_to_trigger_403"; 
+        }
+
+        headers['X-CSRF-TOKEN'] = csrfToken;
+
         const payload = {
             permissions: {
                 IsThirdPartyAssetAllowed: true
             }
         };
 
-        let success = false;
-        let attempts = 0;
-        let lastErrorMsg = "";
+        // 2. Tembak PATCH
+        let response = await axios.patch(url, payload, { headers, validateStatus: (s) => s < 500 });
 
-        // LOOPING: Coba maksimal 5 kali kalau token invalid
-        while (attempts < 5 && !success) {
-            attempts++;
-            console.log(`Percobaan ke-${attempts}...`);
-
-            // 1. Ambil Token Baru
-            let csrfToken = "";
-            try {
-                const getRes = await axios.get(url, { headers, validateStatus: (s) => s === 403 || s === 200 });
-                csrfToken = getRes.headers['x-csrf-token'];
-            } catch (e) {}
-
-            if (!csrfToken) {
-                lastErrorMsg = "Gagal dapat CSRF Token di percobaan " + attempts;
-                continue; // Ulangi
+        if (response.status === 200) {
+            const cek = await axios.get(url, { headers });
+            const isAktif = cek.data.permissions?.IsThirdPartyAssetAllowed;
+            
+            if (isAktif) {
+                return res.json({ success: true, message: `🔥 TEMBUS!`, statusSekarang: "✅ NYALA (True)" });
+            } else {
+                return res.status(400).json({ success: false, message: "Status False.", statusSekarang: "❌ MATI (False)" });
             }
-
-            // 2. Set Token di Header
-            headers['X-CSRF-TOKEN'] = csrfToken;
-
-            // 3. Tembak PATCH
-            try {
-                let response = await axios.patch(url, payload, { headers, validateStatus: (s) => s < 500 });
-
-                if (response.status === 200) {
-                    // Cek Hasil
-                    const cek = await axios.get(url, { headers });
-                    const isAktif = cek.data.permissions?.IsThirdPartyAssetAllowed;
-                    
-                    if (isAktif) {
-                        success = true;
-                        break; // KELUAR KARENA SUKSES
-                    } else {
-                        lastErrorMsg = "Status 200 tapi False.";
-                    }
-                } else {
-                    // Ambil pesan error asli dari Roblox
-                    if (response.data && response.data.errors && response.data.errors.length > 0) {
-                        lastErrorMsg = response.data.errors[0].message;
-                    } else {
-                        lastErrorMsg = `Error ${response.status}`;
-                    }
-                }
-            } catch (err) {
-                lastErrorMsg = err.message;
-            }
-
-            // Kasih jeda 1 detik sebelum coba lagi
-            await new Promise(r => setTimeout(r, 1000));
-        }
-
-        // HASIL AKHIR
-        if (success) {
-            return res.json({ success: true, message: `🔥 TEMBUS! Token Sinkron!`, statusSekarang: "✅ NYALA (True)" });
         } else {
+            // Ambil pesan error asli
+            let robloxMessage = response.data?.errors?.[0]?.message || JSON.stringify(response.data);
             return res.status(400).json({ 
                 success: false, 
-                message: `Gagal setelah ${attempts} percobaan. Error terakhir: ${lastErrorMsg}`, 
+                message: `Ditolak (${response.status}): ${robloxMessage}`, 
                 statusSekarang: "❌ MATI (False)" 
             });
         }
