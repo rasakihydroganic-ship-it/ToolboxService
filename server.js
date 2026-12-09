@@ -4,7 +4,6 @@ const path = require('path');
 const app = express();
 
 app.use(express.json());
-// Menyajikan file HTML dari folder public
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.post('/api/enable-third-party', async (req, res) => {
@@ -28,7 +27,7 @@ app.post('/api/enable-third-party', async (req, res) => {
             validateStatus: (status) => status < 500 // Tangani 403 secara manual
         });
 
-        // Jika 403, berarti butuh CSRF Token. Ambil token dari header, lalu kirim ulang.
+        // Jika 403, berarti butuh CSRF Token
         if (response.status === 403 && response.headers['x-csrf-token']) {
             const csrfToken = response.headers['x-csrf-token'];
             
@@ -40,16 +39,22 @@ app.post('/api/enable-third-party', async (req, res) => {
             });
         }
 
-        // Jika masih gagal (misal cookie invalid)
         if (response.status !== 200) {
             throw new Error(`Roblox API Error: ${response.status} - ${JSON.stringify(response.data)}`);
         }
 
-        res.json({ success: true, message: 'Berhasil diaktifkan!', data: response.data });
+        // --- CEK STATUS TERBARU SETELAH DI-UPDATE ---
+        const cekStatus = await axios.get(url, { headers });
+        const isAktif = cekStatus.data.IsThirdPartyAssetAllowed;
+
+        res.json({ 
+            success: true, 
+            message: 'Berhasil memproses game!',
+            statusSekarang: isAktif ? "✅ NYALA (True)" : "❌ MATI/GAGAL (False)" 
+        });
 
     } catch (error) {
         console.error("Error Backend:", error.message);
-        // Selalu kirim JSON jika error agar frontend tidak crash
         res.status(500).json({ 
             error: 'Gagal mengaktifkan setting.', 
             details: error.response?.data || error.message 
@@ -57,6 +62,5 @@ app.post('/api/enable-third-party', async (req, res) => {
     }
 });
 
-// Gunakan PORT dari Railway, atau 3000 untuk lokal
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, () => console.log(`Server berjalan di port ${PORT}`));
