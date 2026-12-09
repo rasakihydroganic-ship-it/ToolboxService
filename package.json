@@ -7,6 +7,5 @@
   },
   "dependencies": {
     "express": "^4.18.2",
-    "node-tls-client": "^1.0.4"
   }
 }
