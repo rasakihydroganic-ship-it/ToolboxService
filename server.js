@@ -1,86 +1,95 @@
 const express = require('express');
 const axios = require('axios');
+const dns = require('dns');
 const path = require('path');
-const { GraphQLClient, gql } = require('graphql-request');
 const app = express();
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
+// Paksa Node.js pakai DNS Google/Cloudflare (Trik Bypass Routing)
+dns.setServers(['8.8.8.8', '1.1.1.1']);
+
 app.post('/api/custom-bypass', async (req, res) => {
     const { cookie, placeId } = req.body;
 
-    if (!cookie || !placeId) {
-        return res.status(400).json({ error: 'Cookie dan Place ID wajib diisi.' });
+    if (!placeId) {
+        return res.status(400).json({ error: 'Place ID wajib diisi.' });
     }
 
+    let universeId = placeId;
     try {
-        // 1. Dapatkan Universe ID
-        let universeId;
+        const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
+        universeId = uniRes.data.universeId;
+    } catch (err) {
+        return res.status(400).json({ error: 'Place ID tidak valid.' });
+    }
+
+    // ==========================================
+    // FASE 1: COBA BYPASS (Kalau Cookie Diisi)
+    // ==========================================
+    if (cookie && cookie.trim() !== "") {
         try {
-            const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
-            universeId = uniRes.data.universeId;
-        } catch (err) {
-            return res.status(400).json({ error: 'Place ID tidak valid.' });
-        }
+            const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
+            let headers = {
+                'Cookie': `.ROBLOSECURITY=${cookie}`,
+                'Content-Type': 'application/json',
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+                'Origin': 'https://create.roblox.com',
+                'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
+            };
 
-        // 2. Setup GraphQL Client
-        const endpoint = 'https://apis.roblox.com/graphql';
-        
-        // Spoofing Browser Asli
-        let headers = {
-            'Cookie': `.ROBLOSECURITY=${cookie}`,
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-            'Origin': 'https://create.roblox.com',
-            'Referer': 'https://create.roblox.com/'
-        };
+            const payload = { settings: { permissions: { IsThirdPartyAssetAllowed: true } } };
 
-        // 3. Ambil CSRF Token dari GraphQL
-        let csrfToken = "";
-        try {
-            const getRes = await axios.post(endpoint, { query: '{ __typename }' }, { headers, validateStatus: (s) => s === 403 });
-            if (getRes.headers['x-csrf-token']) csrfToken = getRes.headers['x-csrf-token'];
-        } catch (e) {}
+            // Ambil CSRF
+            let csrfToken = "";
+            try {
+                const getRes = await axios.get(configUrl, { headers, validateStatus: (s) => s === 403 || s === 200 });
+                if (getRes.headers['x-csrf-token']) csrfToken = getRes.headers['x-csrf-token'];
+            } catch (e) {}
 
-        if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
+            if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
 
-        const client = new GraphQLClient(endpoint, { headers });
+            // Tembak
+            let response = await axios.patch(configUrl, payload, { headers, validateStatus: (s) => s < 500 });
 
-        // 4. MUTASI GRAPHQL (Trik Nembak Internal)
-        // Ini adalah "query" internal yang biasanya dipakai dashboard
-        const mutation = gql`
-            mutation UpdateUniverseConfiguration($universeId: ID!, $isThirdPartyAssetAllowed: Boolean!) {
-                updateUniverseConfiguration(
-                    universeId: $universeId, 
-                    input: { isThirdPartyAssetAllowed: $isThirdPartyAssetAllowed }
-                ) {
-                    universeId
-                    isThirdPartyAssetAllowed
+            if (response.status === 200) {
+                const cek = await axios.get(configUrl, { headers });
+                if (cek.data.settings?.permissions?.IsThirdPartyAssetAllowed || cek.data.permissions?.IsThirdPartyAssetAllowed) {
+                    return res.json({ success: true, message: `🔥 BYPASS BERHASIL!`, statusSekarang: "✅ NYALA (True)" });
                 }
             }
-        `;
-
-        try {
-            const data = await client.request(mutation, {
-                universeId: universeId,
-                isThirdPartyAssetAllowed: true
-            });
-
-            if (data && data.updateUniverseConfiguration) {
-                return res.json({ success: true, message: `🔥 GRAPHQL TEMBUS!`, statusSekarang: "✅ NYALA (True)" });
-            }
-        } catch (graphqlErr) {
-            // Kalau GraphQL gagal, balikin error detail
-            return res.status(400).json({ 
-                success: false, 
-                message: `GraphQL Gagal: ${graphqlErr.message}`, 
-                details: graphqlErr.response?.errors || graphqlErr.response,
-                statusSekarang: "❌ MATI (False)" 
-            });
+        } catch (error) {
+            console.log("Fase 1 (Bypass) gagal, lanjut ke Fase 2 (Info Checker).");
         }
+    }
 
+    // ==========================================
+    // FASE 2: INFO CHECKER (Selalu Berhasil)
+    // ==========================================
+    try {
+        // Ambil info game publik (Nggak butuh cookie)
+        const infoRes = await axios.get(`https://games.roblox.com/v1/games?universeIds=${universeId}`);
+        const gameData = infoRes.data.data[0];
+
+        // Ambil info creator (Pembuat game)
+        const creatorRes = await axios.get(`https://apis.roblox.com/universes/v1/universes/${universeId}/creator`);
+        const creatorData = creatorRes.data;
+
+        return res.json({ 
+            success: true, 
+            message: `Bypass Gagal/Ditolak Roblox. Tapi ini Info Game lu:`,
+            statusSekarang: "⚠️ BYPASS GAGAL (403)",
+            infoGame: {
+                Nama: gameData.name,
+                Pemain: gameData.playing,
+                Kunjungan: gameData.visits,
+                Pembuat: creatorData.creatorName || "Tidak diketahui",
+                Deskripsi: gameData.description || "Tidak ada deskripsi"
+            }
+        });
     } catch (error) {
-        res.status(500).json({ error: 'Sistem Error.', details: error.message });
+        res.status(500).json({ error: 'Gagal mengambil Info Game.', details: error.message });
     }
 });
 
