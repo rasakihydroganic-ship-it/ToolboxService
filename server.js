@@ -28,78 +28,50 @@ app.post('/api/enable-third-party', async (req, res) => {
     }
 
     // ==========================================
-    // 10 DAFTAR FALLBACK (Endpoints & Payloads)
+    // 20 DAFTAR FALLBACK (Endpoints, Payloads & Queries)
     // ==========================================
     const attempts = [
-        // FORMAT 1: Payload Bersarang (Nested) - Standar Terbaru
-        { 
-            name: "1. v2/settings (Nested)", 
-            url: `https://develop.roblox.com/v2/universes/${universeId}/settings`, 
-            payload: { permissions: { IsThirdPartyAssetAllowed: true } } 
-        },
-        { 
-            name: "2. v1/configuration (Nested)", 
-            url: `https://develop.roblox.com/v1/universes/${universeId}/configuration`, 
-            payload: { permissions: { IsThirdPartyAssetAllowed: true } } 
-        },
-        // FORMAT 2: Payload Datar (Flat) - Standar Lama
-        { 
-            name: "3. v2/settings (Flat)", 
-            url: `https://develop.roblox.com/v2/universes/${universeId}/settings`, 
-            payload: { IsThirdPartyAssetAllowed: true } 
-        },
-        { 
-            name: "4. v1/configuration (Flat)", 
-            url: `https://develop.roblox.com/v1/universes/${universeId}/configuration`, 
-            payload: { IsThirdPartyAssetAllowed: true } 
-        },
-        // FORMAT 3: Endpoint alternatif v1 (huruf kecil)
-        { 
-            name: "5. v1/universes (lowercase)", 
-            url: `https://develop.roblox.com/v1/universes/${universeId}`, 
-            payload: { isThirdPartyAssetAllowed: true } 
-        },
-        // FORMAT 4: Endpoint alternatif v2 (huruf kecil)
-        { 
-            name: "6. v2/universes (lowercase)", 
-            url: `https://develop.roblox.com/v2/universes/${universeId}`, 
-            payload: { isThirdPartyAssetAllowed: true } 
-        },
-        // FORMAT 5: API Games (Legacy)
-        { 
-            name: "7. games API (Flat)", 
-            url: `https://games.roblox.com/v1/games/${universeId}/settings`, 
-            payload: { IsThirdPartyAssetAllowed: true } 
-        },
-        // FORMAT 6: API Places v2 (Tebakan terakhir)
-        { 
-            name: "8. places v2 (Flat)", 
-            url: `https://develop.roblox.com/v2/places/${placeId}`, 
-            payload: { IsThirdPartyAssetAllowed: true } 
-        },
-        // FORMAT 7: API Places v1
-        { 
-            name: "9. places v1 (Flat)", 
-            url: `https://develop.roblox.com/v1/places/${placeId}`, 
-            payload: { IsThirdPartyAssetAllowed: true } 
-        },
-        // FORMAT 8: Format JSON Patch (Terkadang Roblox pakai ini)
-        { 
-            name: "10. v2/settings (JSON Patch)", 
-            url: `https://develop.roblox.com/v2/universes/${universeId}/settings`, 
-            payload: [{ op: "replace", path: "/permissions/IsThirdPartyAssetAllowed", value: true }] 
-        }
+        // --- KATEGORI 1: v2/settings ---
+        { name: "1. v2/settings (Nested)", url: `https://develop.roblox.com/v2/universes/${universeId}/settings`, payload: { permissions: { IsThirdPartyAssetAllowed: true } } },
+        { name: "2. v2/settings (Flat)", url: `https://develop.roblox.com/v2/universes/${universeId}/settings`, payload: { IsThirdPartyAssetAllowed: true } },
+        { name: "3. v2/settings (lowercase)", url: `https://develop.roblox.com/v2/universes/${universeId}/settings`, payload: { isThirdPartyAssetAllowed: true } },
+        { name: "4. v2/settings (JSON Patch)", url: `https://develop.roblox.com/v2/universes/${universeId}/settings`, payload: [{ op: "replace", path: "/permissions/IsThirdPartyAssetAllowed", value: true }] },
+        { name: "5. v2/settings (updateMask)", url: `https://develop.roblox.com/v2/universes/${universeId}/settings?updateMask=permissions.isThirdPartyAssetAllowed`, payload: { permissions: { IsThirdPartyAssetAllowed: true } } },
+
+        // --- KATEGORI 2: v1/configuration ---
+        { name: "6. v1/config (Nested)", url: `https://develop.roblox.com/v1/universes/${universeId}/configuration`, payload: { permissions: { IsThirdPartyAssetAllowed: true } } },
+        { name: "7. v1/config (Flat)", url: `https://develop.roblox.com/v1/universes/${universeId}/configuration`, payload: { IsThirdPartyAssetAllowed: true } },
+        { name: "8. v1/config (lowercase)", url: `https://develop.roblox.com/v1/universes/${universeId}/configuration`, payload: { isThirdPartyAssetAllowed: true } },
+        { name: "9. v1/config (updateMask)", url: `https://develop.roblox.com/v1/universes/${universeId}/configuration?updateMask=isThirdPartyAssetAllowed`, payload: { isThirdPartyAssetAllowed: true } },
+        { name: "10. v1/config (Double Wrap)", url: `https://develop.roblox.com/v1/universes/${universeId}/configuration`, payload: { settings: { permissions: { IsThirdPartyAssetAllowed: true } } } },
+
+        // --- KATEGORI 3: v2/universes ---
+        { name: "11. v2/universes (Flat)", url: `https://develop.roblox.com/v2/universes/${universeId}`, payload: { IsThirdPartyAssetAllowed: true } },
+        { name: "12. v2/universes (Nested)", url: `https://develop.roblox.com/v2/universes/${universeId}`, payload: { permissions: { IsThirdPartyAssetAllowed: true } } },
+        { name: "13. v2/universes (lowercase)", url: `https://develop.roblox.com/v2/universes/${universeId}`, payload: { isThirdPartyAssetAllowed: true } },
+
+        // --- KATEGORI 4: Places API (Kadang suka nyangkut di sini) ---
+        { name: "14. v2/places (Flat)", url: `https://develop.roblox.com/v2/places/${placeId}`, payload: { IsThirdPartyAssetAllowed: true } },
+        { name: "15. v2/places (lowercase)", url: `https://develop.roblox.com/v2/places/${placeId}`, payload: { isThirdPartyAssetAllowed: true } },
+        { name: "16. v1/places (Flat)", url: `https://develop.roblox.com/v1/places/${placeId}`, payload: { IsThirdPartyAssetAllowed: true } },
+        { name: "17. v1/places (Nested)", url: `https://develop.roblox.com/v1/places/${placeId}`, payload: { permissions: { IsThirdPartyAssetAllowed: true } } },
+
+        // --- KATEGORI 5: Endpoint API Alternatif (apis.roblox.com) ---
+        { name: "18. apis/v1/universes", url: `https://apis.roblox.com/universes/v1/universes/${universeId}/configuration`, payload: { isThirdPartyAssetAllowed: true } },
+        { name: "19. apis/v1/universes (Nested)", url: `https://apis.roblox.com/universes/v1/universes/${universeId}/configuration`, payload: { permissions: { IsThirdPartyAssetAllowed: true } } },
+        
+        // --- KATEGORI 6: Games API Legacy ---
+        { name: "20. games/v1/settings", url: `https://games.roblox.com/v1/games/${universeId}/settings`, payload: { IsThirdPartyAssetAllowed: true } }
     ];
 
     let lastErrorDetails = null;
-    let successMessage = "";
 
     // ==========================================
-    // LOOPING 10 FALLBACK
+    // LOOPING 20 FALLBACK
     // ==========================================
     for (let i = 0; i < attempts.length; i++) {
         const attempt = attempts[i];
-        console.log(`\n[Menjalankan Fallback ${attempt.name}]`);
+        console.log(`\n[Menjalankan Fallback ${i+1}: ${attempt.name}]`);
         
         try {
             let response = await axios.patch(attempt.url, attempt.payload, {
@@ -118,26 +90,33 @@ app.post('/api/enable-third-party', async (req, res) => {
             }
 
             if (response.status === 200) {
-                // Cek apakah status benar-benar berubah
+                // Jika PATCH sukses, cek GET untuk memastikan
                 let cekStatus;
                 try {
-                    cekStatus = await axios.get(attempt.url, { headers });
+                    // Bersihkan URL dari query string untuk GET
+                    const getUrl = attempt.url.split('?')[0]; 
+                    cekStatus = await axios.get(getUrl, { headers });
                 } catch (e) {
                     cekStatus = await axios.get(`https://develop.roblox.com/v2/universes/${universeId}/settings`, { headers });
                 }
                 
                 const data = cekStatus.data;
-                // Cek di root atau di dalam object permissions
+                
+                // Cek di berbagai kemungkinan posisi property
                 const isAktif = data.IsThirdPartyAssetAllowed || 
                                 data.isThirdPartyAssetAllowed || 
-                                (data.permissions && data.permissions.IsThirdPartyAssetAllowed);
+                                (data.permissions && data.permissions.IsThirdPartyAssetAllowed) ||
+                                (data.settings && data.settings.permissions && data.settings.permissions.IsThirdPartyAssetAllowed);
 
                 if (isAktif === true) {
-                    successMessage = `BERHASIL! Fallback ke-${i+1} (${attempt.name}) berhasil menyalakan fitur.`;
-                    return res.json({ success: true, message: successMessage, statusSekarang: "✅ NYALA (True)" });
+                    return res.json({ 
+                        success: true, 
+                        message: `MANTAP! Fallback ke-${i+1} (${attempt.name}) BERHASIL!`, 
+                        statusSekarang: "✅ NYALA (True)" 
+                    });
                 } else {
-                    console.log(`Fallback ${i+1} status 200, tapi hasil tetap False.`);
-                    lastErrorDetails = `Fallback ${i+1} jalan, tapi status tidak berubah.`;
+                    console.log(`Fallback ${i+1} balas 200, tapi status masih False.`);
+                    lastErrorDetails = `Fallback ${i+1} sukses request, tapi status tidak berubah.`;
                 }
             } else {
                 console.log(`Fallback ${i+1} gagal dengan status: ${response.status}`);
@@ -150,10 +129,10 @@ app.post('/api/enable-third-party', async (req, res) => {
         }
     }
 
-    // Jika semua 10 Fallback GAGAL
+    // Jika semua 20 Fallback GAGAL
     res.status(400).json({ 
         success: false, 
-        error: 'Gagal di semua 10 Fallback. Roblox benar-benar memblokir API ini.', 
+        error: 'Gagal total di semua 20 Fallback. Roblox mengunci API ini.', 
         details: lastErrorDetails,
         statusSekarang: "❌ MATI/GAGAL (False)"
     });
