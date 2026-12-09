@@ -19,31 +19,30 @@ app.post('/api/enable-third-party', async (req, res) => {
     };
 
     try {
-        // --- LANGKAH 1: KONVERSI PLACE ID KE UNIVERSE ID ---
+        // 1. Konversi Place ID ke Universe ID
         let universeId = placeId;
-        
         try {
             const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
             universeId = uniRes.data.universeId;
         } catch (err) {
-            console.log("Gagal convert ID, mencoba asumsi Place ID == Universe ID");
+            console.log("Gagal convert ID, menggunakan asumsi Place ID == Universe ID");
         }
 
-        // --- LANGKAH 2: TEMBAK API KONFIGURASI ---
-        const url = `https://develop.roblox.com/v1/universes/${universeId}/configuration`;
+        // 2. URL Endpoint untuk Settings (Kita coba versi v2 / settings)
+        const url = `https://develop.roblox.com/v2/universes/${universeId}/settings`;
         
-        // Payload fallback: kita coba beberapa format penamaan yang biasa dipakai Roblox
+        // 3. Payload lengkap (meniru persis yang dikirim Web Roblox)
         const payload = { 
-            "isThirdPartyAssetAllowed": true,
-            "IsThirdPartyAssetAllowed": true 
+            "isThirdPartyAssetAllowed": true 
         };
 
+        // --- EKSEKUSI PATCH ---
         let response = await axios.patch(url, payload, {
             headers: headers,
             validateStatus: (status) => status < 500 
         });
 
-        // Jika 403, ambil CSRF Token dan kirim ulang
+        // Handle CSRF Token jika 403
         if (response.status === 403 && response.headers['x-csrf-token']) {
             const csrfToken = response.headers['x-csrf-token'];
             response = await axios.patch(url, payload, {
@@ -54,13 +53,28 @@ app.post('/api/enable-third-party', async (req, res) => {
             });
         }
 
+        // Jika endpoint settings gagal, coba fallback ke endpoint v1 configuration lama
         if (response.status !== 200) {
-            throw new Error(`Roblox API Error: ${response.status} - ${JSON.stringify(response.data)}`);
+            console.log("Endpoint settings gagal, mencoba fallback v1 configuration...");
+            const fallbackUrl = `https://develop.roblox.com/v1/universes/${universeId}/configuration`;
+            const fallbackPayload = { "isThirdPartyAssetAllowed": true };
+            
+            response = await axios.patch(fallbackUrl, fallbackPayload, {
+                headers: headers,
+                validateStatus: (status) => status < 500 
+            });
+            
+            if (response.status === 403 && response.headers['x-csrf-token']) {
+                response = await axios.patch(fallbackUrl, fallbackPayload, {
+                    headers: { ...headers, 'X-CSRF-TOKEN': response.headers['x-csrf-token'] }
+                });
+            }
         }
 
-        // --- LANGKAH 3: CEK STATUS TERBARU ---
-        const cekStatus = await axios.get(url, { headers });
-        const isAktif = cekStatus.data.isThirdPartyAssetAllowed || cekStatus.data.IsThirdPartyAssetAllowed;
+        // 4. Cek Status Terbaru
+        const cekUrl = `https://develop.roblox.com/v2/universes/${universeId}/settings`;
+        const cekStatus = await axios.get(cekUrl, { headers });
+        const isAktif = cekStatus.data.isThirdPartyAssetAllowed;
 
         res.json({ 
             success: true, 
