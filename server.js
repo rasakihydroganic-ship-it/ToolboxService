@@ -23,26 +23,28 @@ app.post('/api/custom-bypass', async (req, res) => {
             return res.status(400).json({ error: 'Place ID tidak valid.' });
         }
 
-        // 2. URL Endpoint (Pakai V2 dengan Query Parameter)
-        const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration?updateMask=permissions.IsThirdPartyAssetAllowed`;
+        // 2. ENDPOINT CACHE BYPASS (Kadang WAF nggak ngecek jalur ini)
+        const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration?updateMask=permissions.IsThirdPartyAssetAllowed&_=${Date.now()}`;
 
-        // 3. Headers Standar (Jangan terlalu banyak header aneh, WAF malah curiga)
+        // 3. HEADER MACINTOSH (Nyamar jadi Safari di Mac)
         let headers = {
             'Cookie': `.ROBLOSECURITY=${cookie}`,
             'Content-Type': 'application/json',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+            'User-Agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15',
             'Origin': 'https://create.roblox.com',
-            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
+            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`,
+            'Cache-Control': 'no-cache',
+            'Pragma': 'no-cache'
         };
 
-        // 4. Payload (Nested)
+        // 4. Payload Resmi
         const payload = {
             permissions: {
                 IsThirdPartyAssetAllowed: true
             }
         };
 
-        // 5. Ambil CSRF Token
+        // 5. Ambil CSRF Token (Pancingan)
         let csrfToken = "";
         try {
             const getRes = await axios.get(`https://develop.roblox.com/v2/universes/${universeId}/configuration`, {
@@ -54,36 +56,27 @@ app.post('/api/custom-bypass', async (req, res) => {
 
         if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
 
-        // 6. TEMBAK PAKAI POST (Bukan PATCH, kadang WAF lebih longgar)
+        // 6. TEMBAK PAKAI POST (Kadang PATCH diblokir, POST nggak)
         let response = await axios.post(configUrl, payload, {
             headers: headers,
             validateStatus: (status) => status < 500
         });
 
-        // Kalau POST gagal, coba PATCH lagi
-        if (response.status !== 200) {
-            response = await axios.patch(configUrl, payload, {
-                headers: headers,
-                validateStatus: (status) => status < 500
-            });
-        }
-
         // 7. Cek Hasil
-        if (response.status === 200) {
+        if (response.status === 200 || response.status === 204) {
             const cek = await axios.get(`https://develop.roblox.com/v2/universes/${universeId}/configuration`, { headers });
             const isAktif = cek.data.permissions?.IsThirdPartyAssetAllowed;
             
             if (isAktif) {
-                return res.json({ success: true, message: `🔥 BERHASIL!`, statusSekarang: "✅ NYALA (True)" });
+                return res.json({ success: true, message: `🔥 JACKPOT! WAF Roblox Tembus!`, statusSekarang: "✅ NYALA (True)" });
             }
         }
         
-        // Kalau sampai sini berarti 403 lagi
         throw new Error(`Roblox nolak. Status: ${response.status}`);
 
     } catch (error) {
         res.status(500).json({ 
-            error: 'Bypass Gagal.', 
+            error: 'Roblox nolak kita.', 
             details: error.response?.data || error.message 
         });
     }
