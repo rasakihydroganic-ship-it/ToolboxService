@@ -24,12 +24,11 @@ app.post('/api/custom-bypass', async (req, res) => {
             return res.status(400).json({ error: 'Place ID tidak valid.' });
         }
 
-        // List Proxy buat rotasi IP (Gue kasih beberapa proxy residential gratisan)
+        // Kita coba 3 proxy ini
         const proxies = [
-            null,
+            null, 
             'http://172.67.137.235:80',
-            'http://104.16.132.229:80',
-            'http://162.159.135.232:80'
+            'http://104.16.132.229:80'
         ];
 
         let success = false;
@@ -38,25 +37,25 @@ app.post('/api/custom-bypass', async (req, res) => {
         for (let i = 0; i < proxies.length; i++) {
             const agent = proxies[i] ? new HttpsProxyAgent(proxies[i]) : undefined;
 
-            // HEADER BROWSER ASLI (Lengkap dengan Client Hints)
             let headers = {
                 'Cookie': `.ROBLOSECURITY=${cookie}`,
                 'Content-Type': 'application/json',
                 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
                 'Origin': 'https://create.roblox.com',
-                'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`,
-                'Accept': '*/*',
-                'Sec-Ch-Ua': '"Chromium";v="122", "Not(A:Brand";v="24", "Google Chrome";v="122"',
-                'Sec-Ch-Ua-Mobile': '?0',
-                'Sec-Ch-Ua-Platform': '"Windows"',
-                'Sec-Fetch-Dest': 'empty',
-                'Sec-Fetch-Mode': 'cors',
-                'Sec-Fetch-Site': 'same-site'
+                'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
             };
 
-            // Metode 1: Endpoint Legacy v1 (Pake Agent)
-            const configUrl = `https://develop.roblox.com/v1/universes/${universeId}/configuration`;
-            const payload = { "isThirdPartyAssetAllowed": true };
+            // ENDPOINT V2 (Wajib pakai v2 buat format settings)
+            const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
+
+            // PAYLOAD KITAB SUCI (Wajib dibungkus 'settings' > 'permissions')
+            const payload = { 
+                settings: {
+                    permissions: {
+                        IsThirdPartyAssetAllowed: true
+                    }
+                }
+            };
 
             try {
                 // Ambil CSRF
@@ -68,19 +67,18 @@ app.post('/api/custom-bypass', async (req, res) => {
                 // Tembak PATCH
                 let resPatch = await axios.patch(configUrl, payload, { headers, httpsAgent: agent, validateStatus: (s) => s < 500 });
 
-                // Kalau gagal, coba POST
-                if (resPatch.status !== 200) {
-                    resPatch = await axios.post(configUrl, payload, { headers, httpsAgent: agent, validateStatus: (s) => s < 500 });
-                }
-
                 if (resPatch.status === 200) {
                     const cek = await axios.get(configUrl, { headers, httpsAgent: agent });
-                    if (cek.data.isThirdPartyAssetAllowed) {
+                    const isAktif = cek.data.settings?.permissions?.IsThirdPartyAssetAllowed || cek.data.permissions?.IsThirdPartyAssetAllowed;
+                    
+                    if (isAktif) {
                         success = true;
-                        break; // BERHASIL, KELUAR LOOP
+                        break; 
+                    } else {
+                        lastError = "Format benar, tapi Roblox ngeles (False).";
                     }
                 } else {
-                    lastError = `Status: ${resPatch.status}`;
+                    lastError = `Status: ${resPatch.status} - ${JSON.stringify(resPatch.data)}`;
                 }
             } catch (err) {
                 lastError = err.message;
@@ -88,11 +86,11 @@ app.post('/api/custom-bypass', async (req, res) => {
         }
 
         if (success) {
-            return res.json({ success: true, message: `🔥 JACKPOT! Proxy & Header Berhasil!`, statusSekarang: "✅ NYALA (True)" });
+            return res.json({ success: true, message: `🔥 JACKPOT! PAYLOAD DITERIMA!`, statusSekarang: "✅ NYALA (True)" });
         } else {
             return res.status(400).json({ 
                 success: false, 
-                message: `Semua Roket Gagal. Terakhir: ${lastError}`, 
+                message: `Gagal: ${lastError}`, 
                 statusSekarang: "❌ MATI (False)" 
             });
         }
