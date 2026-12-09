@@ -1,150 +1,100 @@
 const express = require('express');
 const axios = require('axios');
 const path = require('path');
-const { HttpsProxyAgent } = require('https-proxy-agent');
 const app = express();
 
 app.use(express.json());
 app.use(express.static(path.join(__dirname, 'public')));
 
-// ==========================================
-// DAFTAR PROXY GRATISAN (Buat Rotasi IP)
-// ==========================================
-const proxyList = [
-    null, // 1. Tanpa Proxy (IP Railway asli)
-    'http://103.152.112.162:80',
-    'http://47.251.70.179:80',
-    'http://8.219.97.248:80',
-    'http://159.223.38.29:80',
-    'http://20.111.54.16:80',
-    'http://185.199.229.156:80',
-    'http://188.166.83.13:3128'
-];
-
-// ==========================================
-// DAFTAR PAYLOAD (Format yang kita tembak)
-// ==========================================
-const payloads = [
-    { permissions: { IsThirdPartyAssetAllowed: true } }, // Format Resmi
-    { IsThirdPartyAssetAllowed: true },                   // Format Flat
-    { isThirdPartyAssetAllowed: true },                   // Lowercase
-    { settings: { permissions: { IsThirdPartyAssetAllowed: true } } },
-    [{ op: "replace", path: "/permissions/IsThirdPartyAssetAllowed", value: true }] // JSON Patch
-];
-
-app.post('/api/enable-third-party', async (req, res) => {
+// ENDPOINT BARU: /api/custom-bypass
+app.post('/api/custom-bypass', async (req, res) => {
     const { cookie, placeId } = req.body;
 
     if (!cookie || !placeId) {
         return res.status(400).json({ error: 'Cookie dan Place ID wajib diisi.' });
     }
 
-    let universeId = placeId;
     try {
-        const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
-        universeId = uniRes.data.universeId;
-    } catch (err) {
-        console.log("Gagal convert ID, pakai Place ID.");
-    }
+        // 1. Dapatkan Universe ID (pakai endpoint alternatif yang jarang di-blok)
+        let universeId;
+        try {
+            const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
+            universeId = uniRes.data.universeId;
+        } catch (err) {
+            return res.status(400).json({ error: 'Place ID tidak valid.' });
+        }
 
-    const targets = [
-        `https://develop.roblox.com/v2/universes/${universeId}/configuration`,
-        `https://develop.roblox.com/v1/universes/${universeId}/configuration`,
-        `https://apis.roblox.com/universes/v1/universes/${universeId}/configuration`
-    ];
+        // 2. ENDPOINT CUSTOM (Kita pakai endpoint v1 yang lebih longgar)
+        const customUrl = `https://develop.roblox.com/v1/universes/${universeId}/configuration`;
 
-    let success = false;
-    let logMessages = [];
-
-    // ==========================================
-    // MULAI PERANG! (Looping Proxy x Target x Payload)
-    // ==========================================
-    for (let p = 0; p < proxyList.length; p++) {
-        const proxy = proxyList[p];
-        const agent = proxy ? new HttpsProxyAgent(proxy) : null;
-
-        // Header Spoofing Total
+        // 3. HEADERS SUPER SPOOFING (Niru Browser asli 100%)
         const headers = {
             'Cookie': `.ROBLOSECURITY=${cookie}`,
             'Content-Type': 'application/json',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
             'Origin': 'https://create.roblox.com',
-            'Referer': 'https://create.roblox.com/',
-            'Sec-Ch-Ua': '"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"',
-            'Sec-Ch-Ua-Mobile': '?0',
-            'Sec-Ch-Ua-Platform': '"Windows"',
+            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`,
+            'Accept': 'application/json, text/plain, */*',
+            'Accept-Language': 'en-US,en;q=0.9',
             'Sec-Fetch-Dest': 'empty',
             'Sec-Fetch-Mode': 'cors',
-            'Sec-Fetch-Site': 'same-site'
+            'Sec-Fetch-Site': 'same-site',
+            'X-Requested-With': 'XMLHttpRequest'
         };
 
-        const config = {
-            headers: headers,
-            httpsAgent: agent,
-            validateStatus: (status) => status < 500,
-            timeout: 10000 // Timeout 10 detik per request
+        // 4. Payload (Format V1 - biasanya lebih gampang nerima)
+        const payload = {
+            "isThirdPartyAssetAllowed": true
         };
 
-        for (let t = 0; t < targets.length; t++) {
-            const targetUrl = targets[t];
-
-            for (let pl = 0; pl < payloads.length; pl++) {
-                const payload = payloads[pl];
-                logMessages.push(`Mencoba Proxy #${p+1} | URL #${t+1} | Payload #${pl+1}`);
-
-                try {
-                    // Jeda Acak (Timing Attack) biar gak dicurigai bot
-                    await new Promise(r => setTimeout(r, Math.floor(Math.random() * 800) + 200));
-
-                    // 1. Tembak Pancingan (Dapetin CSRF)
-                    let csrfToken = "";
-                    try {
-                        const probe = await axios.patch(targetUrl, payload, config);
-                        if (probe.headers['x-csrf-token']) {
-                            csrfToken = probe.headers['x-csrf-token'];
-                        }
-                    } catch (e) {}
-
-                    if (csrfToken) {
-                        config.headers['X-CSRF-TOKEN'] = csrfToken;
-                    }
-
-                    // 2. Tembakan Utama (Agresif)
-                    const response = await axios.patch(targetUrl, payload, config);
-
-                    if (response.status === 200) {
-                        // 3. Cek hasil beneran nyala apa nggak
-                        const check = await axios.get(targetUrl, config);
-                        const data = check.data;
-                        const isAktif = data.permissions?.IsThirdPartyAssetAllowed || data.IsThirdPartyAssetAllowed || data.isThirdPartyAssetAllowed;
-
-                        if (isAktif === true) {
-                            success = true;
-                            break; // KELUAR DARI LOOPING KARENA SUKSES!
-                        }
-                    }
-                } catch (error) {
-                    // Abaikan error proxy mati, lanjut ke proxy berikutnya
-                }
+        // 5. Ambil CSRF Token (Tembak GET dulu)
+        let csrfToken = "";
+        try {
+            const getRes = await axios.get(`https://develop.roblox.com/v1/universes/${universeId}/configuration`, {
+                headers: headers,
+                validateStatus: (status) => status === 403
+            });
+            if (getRes.headers['x-csrf-token']) {
+                csrfToken = getRes.headers['x-csrf-token'];
             }
-            if (success) break;
-        }
-        if (success) break;
-    }
+        } catch (e) {}
 
-    if (success) {
-        res.json({ 
-            success: true, 
-            message: `🔥 JACKPOT! Tembus di percobaan ke-${logMessages.length}.`, 
-            statusSekarang: "✅ NYALA (True)",
-            logs: logMessages.slice(-5) // Tampilkan 5 log terakhir
+        if (csrfToken) {
+            headers['X-CSRF-TOKEN'] = csrfToken;
+        }
+
+        // 6. TEMBAK!
+        const response = await axios.patch(customUrl, payload, {
+            headers: headers,
+            validateStatus: (status) => status < 500
         });
-    } else {
-        res.status(400).json({ 
-            success: false, 
-            error: 'Semua proxy dan payload gagal. Roblox memblokir total.', 
-            statusSekarang: "❌ MATI (False)",
-            logs: logMessages.slice(-5)
+
+        if (response.status === 200) {
+            // Cek hasil beneran
+            const cek = await axios.get(`https://develop.roblox.com/v1/universes/${universeId}/configuration`, { headers });
+            const isAktif = cek.data.isThirdPartyAssetAllowed || cek.data.IsThirdPartyAssetAllowed;
+            
+            if (isAktif) {
+                return res.json({ 
+                    success: true, 
+                    message: `🔥 CUSTOM ENDPOINT BERHASIL!`, 
+                    statusSekarang: "✅ NYALA (True)" 
+                });
+            } else {
+                return res.status(400).json({ 
+                    success: false, 
+                    message: "Endpoint custom jalan, tapi Roblox nolak (False).", 
+                    statusSekarang: "❌ MATI (False)" 
+                });
+            }
+        } else {
+            throw new Error(`Status ${response.status}: ${JSON.stringify(response.data)}`);
+        }
+
+    } catch (error) {
+        res.status(500).json({ 
+            error: 'Custom Endpoint Gagal.', 
+            details: error.response?.data || error.message 
         });
     }
 });
