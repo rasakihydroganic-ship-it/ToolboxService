@@ -13,24 +13,29 @@ app.post('/api/enable-third-party', async (req, res) => {
         return res.status(400).json({ error: 'Cookie dan Place ID wajib diisi.' });
     }
 
-    const url = `https://develop.roblox.com/v2/places/${placeId}`;
+    // KITA GUNAKAN ENDPOINT CONFIGURATION, BUKAN PLACES
+    const url = `https://develop.roblox.com/v1/universes/${placeId}/configuration`;
+    
     const headers = {
         'Cookie': `.ROBLOSECURITY=${cookie}`,
         'Content-Type': 'application/json'
     };
-    const payload = { IsThirdPartyAssetAllowed: true };
+    
+    // PAYLOAD BARU SESUAI FORMAT ROBLOX
+    const payload = { 
+        "isThirdPartyAssetAllowed": true 
+    };
 
     try {
-        // PERCOBAAN PERTAMA: Langsung PATCH
+        // PERCOBAAN PERTAMA: PATCH
         let response = await axios.patch(url, payload, {
             headers: headers,
-            validateStatus: (status) => status < 500 // Tangani 403 secara manual
+            validateStatus: (status) => status < 500
         });
 
-        // Jika 403, berarti butuh CSRF Token
+        // Jika 403, ambil CSRF Token dan kirim ulang
         if (response.status === 403 && response.headers['x-csrf-token']) {
             const csrfToken = response.headers['x-csrf-token'];
-            
             response = await axios.patch(url, payload, {
                 headers: {
                     ...headers,
@@ -43,9 +48,9 @@ app.post('/api/enable-third-party', async (req, res) => {
             throw new Error(`Roblox API Error: ${response.status} - ${JSON.stringify(response.data)}`);
         }
 
-        // --- CEK STATUS TERBARU SETELAH DI-UPDATE ---
+        // CEK STATUS SETELAH UPDATE (Tembak endpoint GET yang sama)
         const cekStatus = await axios.get(url, { headers });
-        const isAktif = cekStatus.data.IsThirdPartyAssetAllowed;
+        const isAktif = cekStatus.data.isThirdPartyAssetAllowed;
 
         res.json({ 
             success: true, 
