@@ -1,0 +1,13 @@
+function success(message, statusSekarang, logs) {
+    return { success: true, message, statusSekarang, logs };
+}
+
+function failed(message, statusSekarang, logs) {
+    return { success: false, message, statusSekarang, logs };
+}
+
+function error(message, details) {
+    return { success: false, message, details };
+}
+
+module.exports = { success, failed, error };
