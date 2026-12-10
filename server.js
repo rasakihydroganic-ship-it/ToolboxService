@@ -28,67 +28,88 @@ app.post('/api/custom-bypass', async (req, res) => {
             'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
         };
 
-        // 1. Tembak GET untuk cari token
-        let csrfToken = "";
-        try {
-            const getRes = await axios.get(url, { 
-                headers, 
-                validateStatus: (s) => s === 403 || s === 200 
-            });
-
-            // Cek di Header
-            csrfToken = getRes.headers['x-csrf-token'];
-
-            // Kalau nggak ada, cek di Cookie
-            if (!csrfToken && getRes.headers['set-cookie']) {
-                const cookies = getRes.headers['set-cookie'];
-                for (let c of cookies) {
-                    if (c.includes('XSRF-TOKEN')) {
-                        csrfToken = c.split('XSRF-TOKEN=')[1].split(';')[0];
-                    }
-                }
-            }
-
-            // Kalau nggak ada juga, cek di Body (kalau ada)
-            if (!csrfToken && getRes.data && getRes.data.csrfToken) {
-                csrfToken = getRes.data.csrfToken;
-            }
-
-        } catch (e) {}
-
-        if (!csrfToken) {
-            // Kalau masih nggak dapet token, kita coba tembak PATCH aja pake token asal-asalan
-            // Kadang Roblox nge-refresh token otomatis kalau kita nembak PATCH
-            csrfToken = "dummy_token_to_trigger_403"; 
-        }
-
-        headers['X-CSRF-TOKEN'] = csrfToken;
-
         const payload = {
             permissions: {
                 IsThirdPartyAssetAllowed: true
             }
         };
 
-        // 2. Tembak PATCH
-        let response = await axios.patch(url, payload, { headers, validateStatus: (s) => s < 500 });
+        let isSuccess = false;
+        let attemptLogs = [];
+        let lastRealError = "";
 
-        if (response.status === 200) {
-            const cek = await axios.get(url, { headers });
-            const isAktif = cek.data.permissions?.IsThirdPartyAssetAllowed;
+        // Looping 3 kali buat jaga-jaga token expired
+        for (let i = 1; i <= 3; i++) {
+            attemptLogs.push(`--- Percobaan Ke-${i} ---`);
             
-            if (isAktif) {
-                return res.json({ success: true, message: `🔥 TEMBUS!`, statusSekarang: "✅ NYALA (True)" });
-            } else {
-                return res.status(400).json({ success: false, message: "Status False.", statusSekarang: "❌ MATI (False)" });
+            // 1. Tarik Token Pakai Axios (dengan validasi status)
+            let csrfToken = "";
+            try {
+                const getRes = await axios.get(url, { headers, validateStatus: (s) => s === 403 || s === 200 });
+                
+                if (getRes.headers['x-csrf-token']) {
+                    csrfToken = getRes.headers['x-csrf-token'];
+                }
+            } catch (error) {
+                attemptLogs.push(`Gagal ambil token: ${error.message}`);
             }
+
+            if (!csrfToken) {
+                attemptLogs.push(`❌ Token kosong di percobaan ${i}`);
+                continue;
+            }
+
+            attemptLogs.push(`✅ Token didapat: ${csrfToken.substring(0, 10)}...`);
+
+            // 2. LANGSUNG TEMBAK TANPA JEDA
+            headers['X-CSRF-TOKEN'] = csrfToken;
+            
+            try {
+                let response = await axios.patch(url, payload, { headers, validateStatus: (s) => s < 500 });
+
+                if (response.status === 200) {
+                    // Cek apakah beneran nyala
+                    const cek = await axios.get(url, { headers });
+                    const isAktif = cek.data.permissions?.IsThirdPartyAssetAllowed;
+                    
+                    if (isAktif) {
+                        isSuccess = true;
+                        break; 
+                    } else {
+                        lastRealError = "Request 200 OK, tapi status di server masih False.";
+                    }
+                } else {
+                    // Tangkap pesan error asli dari Roblox
+                    if (response.data && response.data.errors) {
+                        lastRealError = response.data.errors[0].message;
+                    } else {
+                        lastRealError = `HTTP ${response.status}`;
+                    }
+                    attemptLogs.push(`❌ PATCH Gagal: ${lastRealError}`);
+                }
+            } catch (err) {
+                lastRealError = err.message;
+                attemptLogs.push(`❌ Error Sistem: ${lastRealError}`);
+            }
+
+            // Jeda 1 detik sebelum coba lagi (kalau gagal)
+            await new Promise(r => setTimeout(r, 1000));
+        }
+
+        // 3. KIRIM HASIL
+        if (isSuccess) {
+            return res.json({ 
+                success: true, 
+                message: `🔥 TEMBUS! FORMAT & TOKEN SINKRON!`, 
+                statusSekarang: "✅ NYALA (True)",
+                logs: attemptLogs
+            });
         } else {
-            // Ambil pesan error asli
-            let robloxMessage = response.data?.errors?.[0]?.message || JSON.stringify(response.data);
             return res.status(400).json({ 
                 success: false, 
-                message: `Ditolak (${response.status}): ${robloxMessage}`, 
-                statusSekarang: "❌ MATI (False)" 
+                message: `Gagal. Error: ${lastRealError}`, 
+                statusSekarang: "❌ MATI (False)",
+                logs: attemptLogs
             });
         }
 
