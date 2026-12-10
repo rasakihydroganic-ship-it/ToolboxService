@@ -14,103 +14,106 @@ app.post('/api/custom-bypass', async (req, res) => {
     }
 
     try {
-        let universeId = placeId;
+        // 1. Place ID -> Universe ID
         const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
-        universeId = uniRes.data.universeId;
+        const universeId = uniRes.data.universeId;
 
-        const url = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
+        const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
 
-        let headers = {
+        // 2. Header Konsisten (Niru Chrome)
+        const headers = {
             'Cookie': `.ROBLOSECURITY=${cookie}`,
             'Content-Type': 'application/json',
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
             'Origin': 'https://create.roblox.com',
-            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${universeId}/configure`
+            'Referer': 'https://www.roblox.com/' // Sesuai saran StackOverflow
         };
 
+        // 3. Payload Resmi
         const payload = {
             permissions: {
-                IsThirdPartyAssetAllowed: true
+                isThirdPartyAssetAllowed: true
             }
         };
 
-        let isSuccess = false;
         let attemptLogs = [];
-        let lastRealError = "";
+        let success = false;
+        let lastErrorMsg = "";
 
-        // Looping 3 kali (Auto-Refresh Token)
+        // 4. Looping Percobaan (Auto-Refresh Token)
         for (let i = 1; i <= 3; i++) {
-            attemptLogs.push(`--- Percobaan Ke-${i} ---`);
-            
-            // 1. Ambil CSRF Token baru
+            attemptLogs.push(`[PERCOBAAN ${i}]`);
+
+            // 4a. Tembak PATCH pertama (sengaja tanpa token untuk memancing)
             let csrfToken = "";
             try {
-                const getRes = await axios.get(url, { headers, validateStatus: (s) => s === 403 || s === 200 });
-                if (getRes.headers['x-csrf-token']) {
-                    csrfToken = getRes.headers['x-csrf-token'];
+                const probeRes = await axios.patch(configUrl, payload, {
+                    headers: headers,
+                    validateStatus: (s) => s === 403 || s === 200 // Tangkap 403
+                });
+
+                // Jika 200, mungkin token sudah ada di cookie, atau Roblox langsung terima
+                if (probeRes.status === 200) {
+                    success = true;
+                    attemptLogs.push(`[✓] Sukses di percobaan pertama (tanpa token baru).`);
+                    break;
                 }
-            } catch (error) {
-                attemptLogs.push(`Gagal ambil token: ${error.message}`);
+
+                // Ambil token dari header respons 403
+                if (probeRes.headers['x-csrf-token']) {
+                    csrfToken = probeRes.headers['x-csrf-token'];
+                    attemptLogs.push(`[✓] Token didapat: ${csrfToken.substring(0, 8)}...`);
+                }
+            } catch (err) {
+                attemptLogs.push(`[X] Gagal pancing token: ${err.message}`);
             }
 
             if (!csrfToken) {
-                attemptLogs.push(`❌ Token kosong di percobaan ${i}`);
-                lastRealError = "WAF Roblox nolak ngasih token (IP diblokir).";
-                continue; // Lanjut ke percobaan berikutnya
+                attemptLogs.push(`[X] Token kosong. WAF mungkin memblokir IP.`);
+                lastErrorMsg = "WAF nolak ngasih token (IP diblokir).";
+                continue;
             }
 
-            attemptLogs.push(`✅ Token didapat.`);
-            headers['X-CSRF-TOKEN'] = csrfToken;
-
-            // 2. Tembak PATCH
+            // 4b. Tembak ulang PATCH pakai token yang baru didapat
             try {
-                let response = await axios.patch(url, payload, { headers, validateStatus: (s) => s < 500 });
+                const finalRes = await axios.patch(configUrl, payload, {
+                    headers: {
+                        ...headers,
+                        'X-CSRF-TOKEN': csrfToken
+                    }
+                });
 
-                if (response.status === 200) {
-                    // Cek apakah beneran nyala
-                    const cek = await axios.get(url, { headers });
-                    const isAktif = cek.data.permissions?.IsThirdPartyAssetAllowed;
+                if (finalRes.status === 200) {
+                    // 4c. Verifikasi
+                    const checkRes = await axios.get(configUrl, { headers });
+                    const isAktif = checkRes.data.permissions?.isThirdPartyAssetAllowed;
                     
                     if (isAktif) {
-                        isSuccess = true;
-                        break; // Keluar dari loop karena sukses
+                        success = true;
+                        attemptLogs.push(`[✓] SUKSES! Status di server berubah jadi True.`);
+                        break;
                     } else {
-                        lastRealError = "Status 200 tapi Roblox bohong (False).";
-                        attemptLogs.push(`❌ ${lastRealError}`);
+                        lastErrorMsg = "PATCH 200, tapi status masih False.";
+                        attemptLogs.push(`[X] ${lastErrorMsg}`);
                     }
                 } else {
-                    // Tangkap pesan error asli dari Roblox
-                    if (response.data && response.data.errors) {
-                        lastRealError = response.data.errors[0].message;
-                    } else {
-                        lastRealError = `HTTP ${response.status}`;
-                    }
-                    attemptLogs.push(`❌ Gagal Tembak: ${lastRealError}`);
+                    lastErrorMsg = `PATCH gagal dengan status ${finalRes.status}`;
+                    attemptLogs.push(`[X] ${lastErrorMsg}`);
                 }
             } catch (err) {
-                lastRealError = err.message;
-                attemptLogs.push(`❌ Sistem Error: ${lastRealError}`);
+                lastErrorMsg = err.response?.data?.errors?.[0]?.message || err.message;
+                attemptLogs.push(`[X] Error saat PATCH final: ${lastErrorMsg}`);
             }
 
-            // Jeda 1 detik sebelum coba lagi
+            // Jeda 1 detik sebelum percobaan berikutnya
             await new Promise(r => setTimeout(r, 1000));
         }
 
-        // 3. Kirim Hasil ke Frontend
-        if (isSuccess) {
-            return res.json({ 
-                success: true, 
-                message: `🔥 TEMBUS! FORMAT & TOKEN SINKRON!`, 
-                statusSekarang: "✅ NYALA (True)",
-                logs: attemptLogs
-            });
+        // 5. Kirim Hasil
+        if (success) {
+            return res.json({ success: true, message: "🔥 TEMBUS! FORMAT & TOKEN SINKRON!", statusSekarang: "✅ NYALA (True)", logs: attemptLogs });
         } else {
-            return res.status(400).json({ 
-                success: false, 
-                message: lastRealError || "Gagal Total.", 
-                statusSekarang: "❌ MATI (False)",
-                logs: attemptLogs
-            });
+            return res.status(400).json({ success: false, message: lastErrorMsg || "Gagal total.", statusSekarang: "❌ MATI (False)", logs: attemptLogs });
         }
 
     } catch (error) {
@@ -118,6 +121,5 @@ app.post('/api/custom-bypass', async (req, res) => {
     }
 });
 
-// Port 8080 khusus buat Railway lu
 const PORT = process.env.PORT || 8080;
 app.listen(PORT, () => console.log(`Server berjalan di port ${PORT}`));
