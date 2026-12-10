@@ -38,15 +38,14 @@ app.post('/api/custom-bypass', async (req, res) => {
         let attemptLogs = [];
         let lastRealError = "";
 
-        // Looping 3 kali buat jaga-jaga token expired
+        // Looping 3 kali (Auto-Refresh Token)
         for (let i = 1; i <= 3; i++) {
             attemptLogs.push(`--- Percobaan Ke-${i} ---`);
             
-            // 1. Tarik Token Pakai Axios (dengan validasi status)
+            // 1. Ambil CSRF Token baru
             let csrfToken = "";
             try {
                 const getRes = await axios.get(url, { headers, validateStatus: (s) => s === 403 || s === 200 });
-                
                 if (getRes.headers['x-csrf-token']) {
                     csrfToken = getRes.headers['x-csrf-token'];
                 }
@@ -56,14 +55,14 @@ app.post('/api/custom-bypass', async (req, res) => {
 
             if (!csrfToken) {
                 attemptLogs.push(`❌ Token kosong di percobaan ${i}`);
-                continue;
+                lastRealError = "WAF Roblox nolak ngasih token (IP diblokir).";
+                continue; // Lanjut ke percobaan berikutnya
             }
 
-            attemptLogs.push(`✅ Token didapat: ${csrfToken.substring(0, 10)}...`);
-
-            // 2. LANGSUNG TEMBAK TANPA JEDA
+            attemptLogs.push(`✅ Token didapat.`);
             headers['X-CSRF-TOKEN'] = csrfToken;
-            
+
+            // 2. Tembak PATCH
             try {
                 let response = await axios.patch(url, payload, { headers, validateStatus: (s) => s < 500 });
 
@@ -74,9 +73,10 @@ app.post('/api/custom-bypass', async (req, res) => {
                     
                     if (isAktif) {
                         isSuccess = true;
-                        break; 
+                        break; // Keluar dari loop karena sukses
                     } else {
-                        lastRealError = "Request 200 OK, tapi status di server masih False.";
+                        lastRealError = "Status 200 tapi Roblox bohong (False).";
+                        attemptLogs.push(`❌ ${lastRealError}`);
                     }
                 } else {
                     // Tangkap pesan error asli dari Roblox
@@ -85,18 +85,18 @@ app.post('/api/custom-bypass', async (req, res) => {
                     } else {
                         lastRealError = `HTTP ${response.status}`;
                     }
-                    attemptLogs.push(`❌ PATCH Gagal: ${lastRealError}`);
+                    attemptLogs.push(`❌ Gagal Tembak: ${lastRealError}`);
                 }
             } catch (err) {
                 lastRealError = err.message;
-                attemptLogs.push(`❌ Error Sistem: ${lastRealError}`);
+                attemptLogs.push(`❌ Sistem Error: ${lastRealError}`);
             }
 
-            // Jeda 1 detik sebelum coba lagi (kalau gagal)
+            // Jeda 1 detik sebelum coba lagi
             await new Promise(r => setTimeout(r, 1000));
         }
 
-        // 3. KIRIM HASIL
+        // 3. Kirim Hasil ke Frontend
         if (isSuccess) {
             return res.json({ 
                 success: true, 
@@ -107,16 +107,17 @@ app.post('/api/custom-bypass', async (req, res) => {
         } else {
             return res.status(400).json({ 
                 success: false, 
-                message: `Gagal. Error: ${lastRealError}`, 
+                message: lastRealError || "Gagal Total.", 
                 statusSekarang: "❌ MATI (False)",
                 logs: attemptLogs
             });
         }
 
     } catch (error) {
-        res.status(500).json({ error: 'Sistem Error.', details: error.message });
+        res.status(500).json({ error: 'Sistem Error Internal.', details: error.message });
     }
 });
 
+// Port 8080 khusus buat Railway lu
 const PORT = process.env.PORT || 8080;
 app.listen(PORT, () => console.log(`Server berjalan di port ${PORT}`));
