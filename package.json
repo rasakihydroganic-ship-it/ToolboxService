@@ -1,13 +1,14 @@
 {
-  "name": "roblox-info-checker",
-  "version": "1.0.0",
-  "description": "Web untuk cek info game Roblox",
+  "name": "roblox-tool-12-files",
+  "version": "12.0.0",
+  "description": "Ultimate Enterprise Bypass",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
   },
   "dependencies": {
     "axios": "^1.6.0",
-    "express": "^4.18.2"
+    "express": "^4.18.2",
+    "form-data": "^4.0.0"
   }
 }
