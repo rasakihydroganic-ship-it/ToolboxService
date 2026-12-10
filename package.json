@@ -1,7 +1,6 @@
 {
-  "name": "roblox-tool-12-files",
-  "version": "12.0.0",
-  "description": "Ultimate Enterprise Bypass",
+  "name": "roblox-tool",
+  "version": "1.0.0",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"
