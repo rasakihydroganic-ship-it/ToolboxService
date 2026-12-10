@@ -25,78 +25,65 @@ app.post('/api/custom-bypass', async (req, res) => {
         const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
         const universeId = uniRes.data.universeId;
 
-        // KITA HANYA TEMBAK ENDPOINT V1 (KARENA V2 DIBLOKIR WAF)
-        const configUrl = `https://develop.roblox.com/v1/universes/${universeId}/configuration`;
-
-        // 10 FORMAT PAYLOAD KEJAM
-        const payloads = [
-            { name: "1. Nested (Bawaan)", data: { permissions: { IsThirdPartyAssetAllowed: true } } },
-            { name: "2. Flat Utama", data: { IsThirdPartyAssetAllowed: true } },
-            { name: "3. Flat Lowercase", data: { isThirdPartyAssetAllowed: true } },
-            { name: "4. Settings Nested", data: { settings: { permissions: { IsThirdPartyAssetAllowed: true } } } },
-            { name: "5. JSON Patch", data: [{ op: "replace", path: "/permissions/IsThirdPartyAssetAllowed", value: true }] },
-            { name: "6. Universe Config", data: { universeConfiguration: { isThirdPartyAssetAllowed: true } } },
-            { name: "7. Data Nested", data: { data: { IsThirdPartyAssetAllowed: true } } },
-            { name: "8. Playability + ThirdParty", data: { playability: "Playable", permissions: { IsThirdPartyAssetAllowed: true } } },
-            { name: "9. Boolean String", data: { permissions: { IsThirdPartyAssetAllowed: "true" } } },
-            { name: "10. Double Wrap", data: { settings: { isThirdPartyAssetAllowed: true } } }
-        ];
+        // JALUR BARU: APIS.ROBLOX.COM (Bukan develop.roblox.com)
+        const configUrl = `https://apis.roblox.com/universes/v1/universes/${universeId}/configuration`;
 
         let logs = [];
         let success = false;
-        let lastError = "";
+        
+        // Format standar yang biasa diterima API baru
+        const payload = { 
+            permissions: { 
+                IsThirdPartyAssetAllowed: true 
+            } 
+        };
 
-        // KITA LOOPING 10 KALI, TEMBAK TERUS SAMPAI JEBOLL
-        for (let i = 0; i < payloads.length; i++) {
-            const format = payloads[i];
-            logs.push(`[COBA] ${format.name}`);
+        logs.push(`[COBA] Nembak apis.roblox.com...`);
 
-            // Ambil Token baru di setiap ganti format (biar nggak expired)
-            let csrfToken = "";
-            try {
-                const probeRes = await axios.patch(configUrl, format.data, { headers, validateStatus: (s) => s === 403 || s === 200 });
-                if (probeRes.headers['x-csrf-token']) {
-                    csrfToken = probeRes.headers['x-csrf-token'];
-                }
-            } catch (e) {}
-
-            if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
-
-            // TEMBAK!
-            try {
-                const response = await axios.patch(configUrl, format.data, { headers, validateStatus: (s) => s < 500 });
-                
-                if (response.status === 200) {
-                    // Cek Status
-                    const cek = await axios.get(configUrl, { headers });
-                    const data = cek.data;
-                    
-                    const isAktif = data.permissions?.IsThirdPartyAssetAllowed || 
-                                    data.IsThirdPartyAssetAllowed || 
-                                    data.isThirdPartyAssetAllowed ||
-                                    data.settings?.permissions?.IsThirdPartyAssetAllowed;
-
-                    if (isAktif === true || isAktif === "true") {
-                        success = true;
-                        logs.push(`[✓] JACKPOT! Format ${format.name} BERHASIL!`);
-                        break; // KELUAR KARENA SUKSES
-                    } else {
-                        logs.push(`[X] ${format.name} 200 OK, tapi Roblox masih False.`);
-                    }
-                } else {
-                    lastError = `Status ${response.status}`;
-                    logs.push(`[X] ${format.name} Gagal: ${lastError}`);
-                }
-            } catch (err) {
-                lastError = err.message;
-                logs.push(`[X] ${format.name} Error: ${lastError}`);
+        // Ambil CSRF Token dari jalur baru
+        let csrfToken = "";
+        try {
+            const probeRes = await axios.patch(configUrl, payload, { headers, validateStatus: (s) => s === 403 || s === 200 });
+            if (probeRes.headers['x-csrf-token']) {
+                csrfToken = probeRes.headers['x-csrf-token'];
             }
+        } catch (e) {
+            logs.push(`[X] Gagal pancing token: ${e.message}`);
+        }
+
+        if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
+
+        // Tembak!
+        try {
+            const response = await axios.patch(configUrl, payload, { headers, validateStatus: (s) => s < 500 });
+            
+            if (response.status === 200) {
+                // Cek Status Terbaru
+                const cek = await axios.get(configUrl, { headers });
+                const data = cek.data;
+                
+                // Cek di berbagai kemungkinan posisi
+                const isAktif = data.permissions?.IsThirdPartyAssetAllowed || 
+                                data.IsThirdPartyAssetAllowed || 
+                                data.isThirdPartyAssetAllowed;
+
+                if (isAktif === true) {
+                    success = true;
+                    logs.push(`[✓] JACKPOT! APIS.ROBLOX.COM BERHASIL!`);
+                } else {
+                    logs.push(`[X] 200 OK, tapi status di server masih False.`);
+                }
+            } else {
+                logs.push(`[X] Gagal, Status: ${response.status}`);
+            }
+        } catch (err) {
+            logs.push(`[X] Error Tembak: ${err.response?.status || err.message}`);
         }
 
         if (success) {
-            return res.json({ success: true, message: `🔥 TEMBUS! FORMAT KEJAM BERHASIL!`, statusSekarang: "✅ NYALA (True)", logs });
+            return res.json({ success: true, message: `🔥 TEMBUS! JALUR APIS BERHASIL!`, statusSekarang: "✅ NYALA (True)", logs });
         } else {
-            return res.status(400).json({ success: false, message: `Semua 10 Format Ditolak. Roblox Ngeyel.`, statusSekarang: "❌ MATI (False)", logs });
+            return res.status(400).json({ success: false, message: `Jalur apis.roblox.com juga ditolak.`, statusSekarang: "❌ MATI (False)", logs });
         }
 
     } catch (error) {
