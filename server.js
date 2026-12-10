@@ -1,96 +1,65 @@
-const express = require('express');
-const path = require('path');
-const app = express();
-
-app.use(express.json());
-app.use(express.static(path.join(__dirname, 'public')));
-
-app.post('/api/custom-bypass', async (req, res) => {
-    const { cookie, placeId } = req.body;
-
-    if (!cookie || !placeId) {
-        return res.status(400).json({ error: 'Cookie dan Place ID wajib diisi.' });
-    }
+(async () => {
+    const placeId = "131527527503665"; // Place ID lu
+    console.log("🔥 Memulai Operasi Client-Side...");
 
     try {
-        const headers = {
-            'Cookie': `.ROBLOSECURITY=${cookie}`,
-            'Content-Type': 'application/json',
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-            'Origin': 'https://create.roblox.com',
-            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${placeId}/configure`
-        };
-
+        // 1. Dapetin Universe ID
         const uniRes = await fetch(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
         const uniData = await uniRes.json();
         const universeId = uniData.universeId;
-        
-        // KITA KEMBALI KE V2 (Endpoint yang bener buat Write)
+        console.log(`[INFO] Universe ID: ${universeId}`);
+
         const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
 
-        let logs = [];
-        logs.push(`[INFO] Mencoba V2 Token Scoping...`);
-
-        // 1. PANCING TOKEN LANGSUNG DARI V2 (Nembak GET/PATCH kosongan)
-        let csrfToken = "";
-        const probeRes = await fetch(configUrl, { 
-            method: 'PATCH', 
-            headers: headers, 
-            body: JSON.stringify({}) 
-        });
-        
-        // WAF bakal nendang kita (403), tapi kita curi tokennya!
-        if (probeRes.headers.get('x-csrf-token')) {
-            csrfToken = probeRes.headers.get('x-csrf-token');
-            headers['X-CSRF-TOKEN'] = csrfToken;
-            logs.push(`[✓] Token V2 didapat: ${csrfToken.substring(0, 8)}...`);
-        } else {
-            logs.push(`[X] Gagal dapet token V2.`);
-            throw new Error("Gagal dapet token V2. WAF terlalu ketat.");
-        }
-
-        // 2. TEMBAK PATCH DENGAN PAYLOAD NESTED (Format Resmi)
-        const payload = {
-            permissions: {
-                IsThirdPartyAssetAllowed: true
-            }
-        };
-
-        logs.push(`[COBA] Tembak PATCH V2...`);
-        const finalRes = await fetch(configUrl, {
+        // 2. Ambil CSRF Token (Pancingan)
+        console.log("[INFO] Minta CSRF Token...");
+        const probe = await fetch(configUrl, {
             method: 'PATCH',
-            headers: headers,
+            credentials: 'include', // PENTING: Biar cookie lu otomatis kepake
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({})
+        });
+
+        const csrfToken = probe.headers.get('x-csrf-token');
+        if (!csrfToken) {
+            throw new Error("Gagal dapet CSRF Token. Pastikan lu udah login.");
+        }
+        console.log(`[✓] Token didapat: ${csrfToken.substring(0, 10)}...`);
+
+        // 3. Tembak PATCH (Nembak dari Browser Lu Sendiri)
+        console.log("[INFO] Menembak PATCH...");
+        const payload = { permissions: { IsThirdPartyAssetAllowed: true } };
+        
+        const res = await fetch(configUrl, {
+            method: 'PATCH',
+            credentials: 'include',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-TOKEN': csrfToken
+            },
             body: JSON.stringify(payload)
         });
 
-        if (finalRes.ok) {
-            logs.push(`[✓] PATCH V2 200 OK.`);
+        if (res.ok) {
+            console.log("✅ SERVER MENERIMA (Status 200).");
             
-            // 3. VERIFIKASI
-            // Karena GET V2 diblokir WAF (403), kita verifikasi lewat V1 aja
-            const verifyUrl = `https://develop.roblox.com/v1/universes/${universeId}/configuration`;
-            const verifyRes = await fetch(verifyUrl, { headers });
-            const verifyData = await verifyRes.json();
+            // 4. Verifikasi
+            const verify = await fetch(configUrl, { credentials: 'include' });
+            const verifyData = await verify.json();
             
-            const isAktif = verifyData.isThirdPartyAssetAllowed === true || 
-                            verifyData.permissions?.IsThirdPartyAssetAllowed === true;
-
+            const isAktif = verifyData.permissions?.IsThirdPartyAssetAllowed;
+            
             if (isAktif) {
-                return res.json({ success: true, message: `🔥 JEBOLL! V2 TOKEN SCOPING BERHASIL!`, statusSekarang: "✅ NYALA (True)", logs });
+                console.log("🔥🔥🔥 GOL! STATUS BENERAN NYALA (TRUE)! 🔥🔥🔥");
+                alert("BYPASS BERHASIL! CEK ROBLOX STUDIO LU!");
             } else {
-                return res.status(400).json({ success: false, message: `PATCH V2 200 OK, tapi V1 bilang False. (PHP)`, statusSekarang: "❌ MATI (False)", logs });
+                console.warn("❌ PHP LAGI! Roblox nerima tapi tetep False.");
             }
         } else {
-            const errText = await finalRes.text();
-            logs.push(`[X] Gagal PATCH V2. Status: ${finalRes.status}`);
-            logs.push(`[X] Detail: ${errText}`);
-            return res.status(400).json({ success: false, message: `Roblox menolak PATCH V2.`, statusSekarang: "❌ MATI (False)", logs });
+            console.error(`❌ Gagal. Status: ${res.status}`);
         }
 
     } catch (error) {
-        res.status(500).json({ error: 'Sistem Error.', details: error.message });
+        console.error("❌ Error:", error.message);
     }
-});
-
-const PORT = process.env.PORT || 8080;
-app.listen(PORT, () => console.log(`Server berjalan di port ${PORT}`));
+})();
