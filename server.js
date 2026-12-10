@@ -18,43 +18,43 @@ app.post('/api/custom-bypass', async (req, res) => {
             'Content-Type': 'application/json',
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
             'Origin': 'https://create.roblox.com',
-            'Referer': 'https://create.roblox.com/'
+            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${placeId}/configure`
         };
 
         const uniRes = await fetch(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
         const uniData = await uniRes.json();
         const universeId = uniData.universeId;
-        const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
+
+        // KITA PINDAH KE V1 (Karena V2 diblokir WAF pas GET)
+        const configUrl = `https://develop.roblox.com/v1/universes/${universeId}/configuration`;
 
         let logs = [];
-        logs.push(`[INFO] Universe ID: ${universeId}`);
+        logs.push(`[INFO] Mencoba ambil config dari V1...`);
 
-        // LANGKAH 1: Ambil konfigurasi saat ini
-        logs.push(`[COBA] Mengambil konfigurasi saat ini...`);
+        // 1. Ambil Konfigurasi V1
         const getRes = await fetch(configUrl, { headers });
         
         if (!getRes.ok) {
-            throw new Error(`Gagal mengambil konfigurasi. Status: ${getRes.status}`);
+            throw new Error(`Gagal ambil data V1. Status: ${getRes.status}`);
         }
 
         const currentConfig = await getRes.json();
-        logs.push(`[✓] Konfigurasi berhasil diambil.`);
+        logs.push(`[✓] Data V1 berhasil diambil.`);
 
-        // LANGKAH 2: Gabungkan perubahan ke dalam konfigurasi
-        // Pastikan objek 'permissions' ada, jika tidak, buat baru.
-        if (!currentConfig.permissions) {
-            currentConfig.permissions = {};
+        // 2. Suntik Settingan Third Party Asset
+        // Kadang V1 suka naruh settingan di root, atau di dalam permissions
+        currentConfig.isThirdPartyAssetAllowed = true;
+        if (currentConfig.permissions) {
+            currentConfig.permissions.isThirdPartyAssetAllowed = true;
+            currentConfig.permissions.IsThirdPartyAssetAllowed = true;
+        } else {
+            currentConfig.permissions = { isThirdPartyAssetAllowed: true, IsThirdPartyAssetAllowed: true };
         }
-        
-        // Set nilai yang diinginkan (coba dua variasi penulisan)
-        currentConfig.permissions.IsThirdPartyAssetAllowed = true;
-        currentConfig.permissions.isThirdPartyAssetAllowed = true;
 
-        logs.push(`[INFO] Mencoba mengirim PATCH dengan payload lengkap...`);
+        logs.push(`[INFO] Mencoba tembak balik ke V1 (Full Payload)...`);
 
-        // LANGKAH 3: Kirim PATCH dengan payload lengkap
+        // 3. Pancing Token
         let csrfToken = "";
-        // Pancing token dengan PATCH pertama
         const probeRes = await fetch(configUrl, {
             method: 'PATCH',
             headers: headers,
@@ -66,7 +66,11 @@ app.post('/api/custom-bypass', async (req, res) => {
             headers['X-CSRF-TOKEN'] = csrfToken;
         }
 
-        // PATCH kedua (tembakan sebenarnya)
+        if (probeRes.status === 200) {
+            logs.push(`[!] Pancingan langsung 200 OK.`);
+        }
+
+        // 4. Tembakan Utama (PATCH V1)
         const finalRes = await fetch(configUrl, {
             method: 'PATCH',
             headers: headers,
@@ -74,23 +78,28 @@ app.post('/api/custom-bypass', async (req, res) => {
         });
 
         if (finalRes.ok) {
-            logs.push(`[✓] PATCH berhasil (Status ${finalRes.status}).`);
+            logs.push(`[✓] PATCH V1 berhasil (Status ${finalRes.status}).`);
             
-            // Verifikasi
+            // 5. Verifikasi
             const verifyRes = await fetch(configUrl, { headers });
             const verifyData = await verifyRes.json();
-            const isAktif = verifyData.permissions?.IsThirdPartyAssetAllowed || verifyData.permissions?.isThirdPartyAssetAllowed;
+            
+            // Cek di root atau di dalam permissions
+            const isAktif = verifyData.isThirdPartyAssetAllowed === true || 
+                            verifyData.IsThirdPartyAssetAllowed === true ||
+                            verifyData.permissions?.isThirdPartyAssetAllowed === true ||
+                            verifyData.permissions?.IsThirdPartyAssetAllowed === true;
 
-            if (isAktif === true) {
-                return res.json({ success: true, message: `🔥 TEMBUS! FULL PAYLOAD BERHASIL!`, statusSekarang: "✅ NYALA (True)", logs });
+            if (isAktif) {
+                return res.json({ success: true, message: `🔥 JEBOLL! V1 FULL PAYLOAD BERHASIL!`, statusSekarang: "✅ NYALA (True)", logs });
             } else {
-                return res.status(400).json({ success: false, message: `PATCH 200 OK, tapi status masih False.`, statusSekarang: "❌ MATI (False)", logs });
+                return res.status(400).json({ success: false, message: `PATCH V1 200 OK, tapi status masih False.`, statusSekarang: "❌ MATI (False)", logs });
             }
         } else {
-            const errorText = await finalRes.text();
-            logs.push(`[X] Gagal PATCH. Status: ${finalRes.status}`);
-            logs.push(`[X] Detail: ${errorText}`);
-            return res.status(400).json({ success: false, message: `Roblox menolak PATCH.`, statusSekarang: "❌ MATI (False)", logs });
+            const errText = await finalRes.text();
+            logs.push(`[X] Gagal PATCH V1. Status: ${finalRes.status}`);
+            logs.push(`[X] Detail: ${errText}`);
+            return res.status(400).json({ success: false, message: `Roblox menolak PATCH V1.`, statusSekarang: "❌ MATI (False)", logs });
         }
 
     } catch (error) {
