@@ -1,5 +1,4 @@
 const express = require('express');
-const axios = require('axios');
 const path = require('path');
 const app = express();
 
@@ -14,95 +13,85 @@ app.post('/api/custom-bypass', async (req, res) => {
     }
 
     try {
-        const baseHeaders = {
-            'Cookie': `.ROBLOSECURITY=${cookie}`,
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-            'Origin': 'https://create.roblox.com',
-            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${placeId}/configure`
-        };
+        // 1. Dapatkan Universe ID pakai fetch bawaan Node.js
+        const uniRes = await fetch(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
+        const uniData = await uniRes.json();
+        const universeId = uniData.universeId;
 
-        const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
-        const universeId = uniRes.data.universeId;
         const configUrl = `https://develop.roblox.com/v2/universes/${universeId}/configuration`;
 
         let logs = [];
         let success = false;
 
-        // Variasi Payload yang bakal dicoba
-        const attempts = [
-            {
-                name: "URLEncoded (Huruf Besar)",
-                data: { IsThirdPartyAssetAllowed: true }
-            },
-            {
-                name: "URLEncoded (Huruf Kecil)",
-                data: { isThirdPartyAssetAllowed: true }
-            },
-            {
-                name: "URLEncoded Nested (Huruf Besar)",
-                data: { "permissions.IsThirdPartyAssetAllowed": true }
+        // Headers Lengkap (Niru 100% Chrome)
+        let headers = {
+            'Cookie': `.ROBLOSECURITY=${cookie}`,
+            'Content-Type': 'application/json',
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
+            'Origin': 'https://create.roblox.com',
+            'Referer': 'https://create.roblox.com/',
+            'Accept': 'application/json, text/plain, */*',
+            'Accept-Language': 'en-US,en;q=0.9',
+            'Sec-Ch-Ua': '"Chromium";v="122", "Not(A:Brand";v="24", "Google Chrome";v="122"',
+            'Sec-Ch-Ua-Mobile': '?0',
+            'Sec-Ch-Ua-Platform': '"Windows"',
+            'Sec-Fetch-Dest': 'empty',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Site': 'same-site'
+        };
+
+        const payload = { permissions: { IsThirdPartyAssetAllowed: true } };
+
+        logs.push("[COBA] Pancing Token pakai Fetch...");
+
+        // 2. Pancing Token (PATCH kosongan)
+        let csrfToken = "";
+        const probeRes = await fetch(configUrl, {
+            method: 'PATCH',
+            headers: headers,
+            body: JSON.stringify(payload)
+        });
+        
+        if (probeRes.headers.get('x-csrf-token')) {
+            csrfToken = probeRes.headers.get('x-csrf-token');
+            headers['X-CSRF-TOKEN'] = csrfToken;
+            logs.push(`[✓] Token didapat: ${csrfToken.substring(0, 8)}...`);
+        }
+
+        if (probeRes.status === 200) {
+            logs.push(`[!] Langsung 200 OK tanpa token.`);
+            // Lanjut ke cek
+        }
+
+        // 3. Tembak Beneran
+        logs.push("[COBA] Tembak PATCH beneran...");
+        const finalRes = await fetch(configUrl, {
+            method: 'PATCH',
+            headers: headers,
+            body: JSON.stringify(payload)
+        });
+
+        if (finalRes.status === 200) {
+            // 4. Cek Hasil
+            const cekRes = await fetch(configUrl, { headers });
+            const cekData = await cekRes.json();
+            
+            const isAktif = cekData.permissions?.IsThirdPartyAssetAllowed || cekData.IsThirdPartyAssetAllowed;
+
+            if (isAktif === true) {
+                success = true;
+                logs.push(`[✓] 🔥 JACKPOT! NATIVE FETCH BERHASIL TEMBUS!`);
+            } else {
+                logs.push(`[X] 200 OK, tapi status di database masih False.`);
             }
-        ];
-
-        for (const attempt of attempts) {
-            logs.push(`[COBA] ${attempt.name}`);
-
-            // 1. Ambil CSRF Token (Pake JSON biasa dulu buat pancing)
-            let csrfToken = "";
-            try {
-                const probeRes = await axios.patch(configUrl, attempt.data, { 
-                    headers: { ...baseHeaders, 'Content-Type': 'application/json' }, 
-                    validateStatus: (s) => s === 403 || s === 200 
-                });
-                if (probeRes.headers['x-csrf-token']) {
-                    csrfToken = probeRes.headers['x-csrf-token'];
-                }
-            } catch (e) {}
-
-            if (csrfToken) baseHeaders['X-CSRF-TOKEN'] = csrfToken;
-
-            // 2. Tembak Pake x-www-form-urlencoded
-            try {
-                const params = new URLSearchParams();
-                for (const [key, value] of Object.entries(attempt.data)) {
-                    params.append(key, value);
-                }
-
-                const response = await axios.patch(configUrl, params, {
-                    headers: { 
-                        ...baseHeaders, 
-                        'Content-Type': 'application/x-www-form-urlencoded' 
-                    },
-                    validateStatus: (s) => s < 500
-                });
-
-                if (response.status === 200) {
-                    // 3. Cek Status
-                    const cek = await axios.get(configUrl, { headers: baseHeaders });
-                    const data = cek.data;
-                    const isAktif = data.permissions?.IsThirdPartyAssetAllowed || 
-                                    data.IsThirdPartyAssetAllowed || 
-                                    data.isThirdPartyAssetAllowed;
-
-                    if (isAktif === true) {
-                        success = true;
-                        logs.push(`[✓] JACKPOT! ${attempt.name} BERHASIL!`);
-                        break;
-                    } else {
-                        logs.push(`[X] ${attempt.name} 200 OK, tapi masih False.`);
-                    }
-                } else {
-                    logs.push(`[X] ${attempt.name} Gagal: Status ${response.status}`);
-                }
-            } catch (err) {
-                logs.push(`[X] ${attempt.name} Error: ${err.response?.status || err.message}`);
-            }
+        } else {
+            logs.push(`[X] Gagal Tembak. Status: ${finalRes.status}`);
         }
 
         if (success) {
-            return res.json({ success: true, message: `🔥 TEMBUS! FORMAT URLENCODED BERHASIL!`, statusSekarang: "✅ NYALA (True)", logs });
+            return res.json({ success: true, message: `🔥 TEMBUS!`, statusSekarang: "✅ NYALA (True)", logs });
         } else {
-            return res.status(400).json({ success: false, message: `Semua format urlencoded ditolak.`, statusSekarang: "❌ MATI (False)", logs });
+            return res.status(400).json({ success: false, message: `Gagal Tembus.`, statusSekarang: "❌ MATI (False)", logs });
         }
 
     } catch (error) {
