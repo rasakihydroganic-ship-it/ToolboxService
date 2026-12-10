@@ -3,52 +3,217 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Roblox Dual Tool</title>
+    <title>Roblox Tool - Tech Minimalist</title>
     <style>
-        body { font-family: 'Segoe UI', sans-serif; padding: 20px; max-width: 600px; margin: auto; background: #121212; color: #fff; }
-        h2 { text-align: center; color: #00ffcc; }
-        label { font-weight: bold; margin-bottom: 5px; display: block; color: #b3b3b3; }
-        textarea, input { width: 100%; padding: 12px; margin-bottom: 15px; box-sizing: border-box; border: 1px solid #333; border-radius: 8px; background: #1e1e1e; color: #00ffcc; font-family: monospace; }
-        button { padding: 15px; background: linear-gradient(90deg, #00ffcc, #0099ff); color: #000; border: none; cursor: pointer; border-radius: 8px; font-weight: bold; width: 100%; font-size: 16px; }
-        button:disabled { background: #555; color: #999; }
-        
-        .status-box { margin-top: 20px; padding: 20px; border-radius: 8px; font-weight: bold; text-align: center; font-size: 18px; display: none; }
-        .success { background: rgba(0, 255, 204, 0.1); color: #00ffcc; border: 2px solid #00ffcc; }
-        .error { background: rgba(255, 0, 0, 0.1); color: #ff4444; border: 2px solid #ff4444; }
-        .info { background: rgba(255, 255, 0, 0.1); color: #ffcc00; border: 2px solid #ffcc00; text-align: left;}
-        
-        .game-info-card { background: #1e1e1e; padding: 15px; border-radius: 8px; margin-top: 15px; border-left: 5px solid #0099ff; }
-        .game-info-card h3 { margin-top: 0; color: #00ffcc; }
-        .game-info-card p { margin: 5px 0; color: #ccc; }
-        
-        pre { background: #000; color: #00ff00; padding: 15px; border-radius: 8px; overflow-x: auto; font-size: 12px; display: none; margin-top: 15px; }
+        @import url('https://fonts.googleapis.com/css2?family=Rajdhani:wght@500;600;700&display=swap');
 
-        /* CSS ANIMASI CANGCUT (Tetep Ada) */
+        * { box-sizing: border-box; }
+
+        body { 
+            font-family: 'Rajdhani', sans-serif; 
+            padding: 20px; 
+            max-width: 500px; 
+            margin: 40px auto; 
+            background-color: #ffffff;
+            background-image: linear-gradient(135deg, #f8fafc 25%, transparent 25%), linear-gradient(225deg, #f8fafc 25%, transparent 25%), linear-gradient(45deg, #f8fafc 25%, transparent 25%), linear-gradient(315deg, #f8fafc 25%, transparent 25%);
+            background-position: 10px 0, 10px 0, 0 0, 0 0;
+            background-size: 20px 20px;
+            background-repeat: repeat;
+            min-height: 100vh;
+        }
+
+        .container {
+            background: #ffffff;
+            border: 3px solid #0f172a;
+            border-radius: 12px;
+            padding: 30px;
+            position: relative;
+            box-shadow: 8px 8px 0px #ec4899, 12px 12px 0px #38bdf8; 
+        }
+
+        /* ========================================= */
+        /* GARIS PUTIH 3 (HAMBURGER MENU) DI KIRI ATAS */
+        /* ========================================= */
+        .top-left-menu {
+            position: absolute;
+            top: 15px;
+            left: 15px;
+            width: 35px;
+            height: 35px;
+            background-color: #0f172a; /* Latar belakang gelap biar putihnya kelihatan */
+            border-radius: 8px; /* Agak melengkung */
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            gap: 4px;
+            cursor: pointer;
+            box-shadow: 2px 2px 0px #ec4899; /* Aksen pink dikit */
+        }
+
+        .top-left-menu div {
+            width: 18px;
+            height: 3px;
+            background-color: #ffffff; /* Garis Putih */
+            border-radius: 2px;
+            transition: 0.3s;
+        }
+
+        .top-left-menu:hover div {
+            background-color: #38bdf8; /* Berubah biru pas di-hover */
+        }
+
+        h2 { 
+            text-align: center; 
+            color: #0f172a; 
+            margin-top: 15px; /* Kasih jarak dikit dari menu */
+            margin-bottom: 25px;
+            font-size: 26px;
+            font-weight: 700;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            border-bottom: 2px dashed #cbd5e1;
+            padding-bottom: 15px;
+        }
+        
+        label { 
+            font-size: 15px; 
+            font-weight: 700; 
+            color: #0f172a;
+            display: block; 
+            margin-bottom: 6px; 
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        textarea, input { 
+            width: 100%; 
+            padding: 14px; 
+            border: 2px solid #cbd5e1; 
+            border-radius: 6px; 
+            background: #ffffff; 
+            color: #0f172a; 
+            font-family: 'Rajdhani', sans-serif;
+            font-size: 16px;
+            font-weight: 600;
+            transition: all 0.2s ease;
+            margin-bottom: 20px;
+        }
+        
+        textarea:focus, input:focus {
+            outline: none; 
+            border-color: #38bdf8; 
+            box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.2);
+        }
+
+        button { 
+            padding: 16px; 
+            background: #ffffff; 
+            color: #0f172a; 
+            border: 3px solid #0f172a; 
+            cursor: pointer; 
+            border-radius: 6px; 
+            font-weight: 700; 
+            width: 100%; 
+            font-size: 18px; 
+            transition: all 0.1s ease;
+            box-shadow: 4px 4px 0px #ec4899; 
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            position: relative;
+            top: 0;
+        }
+        
+        button:hover { 
+            background: #f8fafc; 
+            box-shadow: 6px 6px 0px #ec4899;
+            top: -2px;
+        }
+        
+        button:active {
+            top: 4px;
+            box-shadow: 0px 0px 0px #ec4899;
+        }
+
+        button:disabled { 
+            background: #f1f5f9; 
+            border-color: #94a3b8;
+            color: #94a3b8;
+            box-shadow: 2px 2px 0px #cbd5e1;
+            cursor: not-allowed; 
+            top: 2px;
+        }
+        
+        .status-box { 
+            margin-top: 25px; 
+            padding: 16px; 
+            border-radius: 6px; 
+            font-weight: 700; 
+            text-align: center; 
+            font-size: 15px; 
+            display: none;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        .success { background: #dcfce7; color: #166534; border: 2px solid #22c55e; border-left: 6px solid #22c55e; }
+        .error { background: #ffe4e6; color: #9f1239; border: 2px solid #ec4899; border-left: 6px solid #ec4899; }
+        
+        pre { 
+            background: #ffffff; 
+            color: #0f172a;
+            padding: 16px; 
+            border-radius: 6px; 
+            overflow-x: auto; 
+            white-space: pre-wrap; 
+            font-size: 13px; 
+            display: none; 
+            margin-top: 20px; 
+            border: 2px solid #0f172a;
+            font-family: 'Courier New', monospace;
+            font-weight: 600;
+            box-shadow: 4px 4px 0px #38bdf8;
+        }
+
+        /* Animasi Cangcut */
         #cangcut-container { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 9999; }
-        .cangcut-terbang { position: absolute; font-size: 80px; animation: terbangGila 4s linear infinite; text-shadow: 0 0 20px #fff; }
+        .cangcut-terbang { position: absolute; font-size: 80px; animation: terbangGila 4s linear infinite; filter: drop-shadow(0 10px 10px rgba(15, 23, 42, 0.3)); }
         @keyframes terbangGila { 0% { transform: translate(-10vw, 110vh) rotate(0deg); } 100% { transform: translate(110vw, -10vh) rotate(360deg); } }
-        #gol-text { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 40px; font-weight: 900; color: #ff00ff; text-shadow: 0 0 10px #ff00ff; animation: goyangGila 0.2s infinite alternate; z-index: 10000; }
-        @keyframes goyangGila { 0% { transform: translate(-50%, -50%) rotate(-5deg); } 100% { transform: translate(-50%, -50%) rotate(5deg) scale(1.1); } }
+        #gol-text { display: none; position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 36px; font-weight: 700; color: #ec4899; text-shadow: 2px 2px 0px #0f172a, 4px 4px 0px #fff; z-index: 10000; text-align: center; text-transform: uppercase;}
     </style>
 </head>
 <body>
-    <h2>⚡ Roblox Dual Tool ⚡</h2>
-    
-    <label>Cookie .ROBLOSECURITY (Opsional, buat bypass):</label>
-    <textarea id="cookie" rows="2" placeholder="Masukkan cookie (kosongkan jika cuma mau cek info)"></textarea>
-    
-    <label>Place ID:</label>
-    <input type="text" id="placeId" placeholder="Contoh: 131527527503665">
-    
-    <button id="btnSubmit">PROSES SEKARANG 🚀</button>
+    <div class="container">
+        
+        <!-- 3 GARIS PUTIH DI KIRI ATAS -->
+        <div class="top-left-menu">
+            <div></div>
+            <div></div>
+            <div></div>
+        </div>
 
-    <div id="statusDisplay" class="status-box"></div>
-    <div id="gameInfoDisplay" class="game-info-card" style="display:none;"></div>
-    <pre id="result"></pre>
+        <!-- JUDUL TANPA PETIR -->
+        <h2>Roblox Core</h2>
+        
+        <div>
+            <label>Cookie .ROBLOSECURITY</label>
+            <textarea id="cookie" rows="3" placeholder="Masukkan token rahasia..."></textarea>
+        </div>
+        
+        <div>
+            <label>Place ID</label>
+            <input type="text" id="placeId" placeholder="Contoh: 131527527503665">
+        </div>
+
+        <button id="btnSubmit">Inisialisasi Sistem</button>
+
+        <div id="statusDisplay" class="status-box"></div>
+        <pre id="result"></pre>
+    </div>
 
     <div id="cangcut-container">
-        <div class="cangcut-terbang" style="left: 10%; animation-delay: 0s;">🩲</div>
-        <div class="cangcut-terbang" style="left: 50%; animation-delay: 1.5s;">🩲</div>
+        <div class="cangcut-terbang" style="left: 20%; animation-delay: 0s;">🩲</div>
+        <div class="cangcut-terbang" style="left: 60%; animation-delay: 1.5s;">🩲</div>
     </div>
     <div id="gol-text">BYPASS BERHASIL!<br>CANGCUT TERBANG! 🚀</div>
 
@@ -58,20 +223,18 @@
             const placeId = document.getElementById('placeId').value.trim();
             const resultEl = document.getElementById('result');
             const statusEl = document.getElementById('statusDisplay');
-            const infoEl = document.getElementById('gameInfoDisplay');
             const btn = document.getElementById('btnSubmit');
 
             if (!placeId) {
                 statusEl.style.display = 'block';
                 statusEl.className = "status-box error";
-                statusEl.textContent = "❌ Place ID tidak boleh kosong!";
+                statusEl.textContent = "Place ID tidak boleh kosong!";
                 return;
             }
 
             btn.disabled = true;
             btn.textContent = 'Memproses...';
             statusEl.style.display = 'none';
-            infoEl.style.display = 'none';
             resultEl.style.display = 'none';
 
             try {
@@ -83,35 +246,15 @@
 
                 const data = await response.json();
                 
-                if (data.statusSekarang && data.statusSekarang.includes("NYALA")) {
-                    // SUKSES BYPASS
-                    statusEl.style.display = 'block';
+                statusEl.style.display = 'block';
+                if (data.success && data.statusSekarang.includes("NYALA")) {
                     statusEl.className = "status-box success";
-                    statusEl.innerHTML = `<div>${data.message}</div><div>Status: ${data.statusSekarang}</div>`;
-                    
+                    statusEl.innerHTML = data.message;
                     document.getElementById('cangcut-container').style.display = 'block';
                     document.getElementById('gol-text').style.display = 'block';
-                } 
-                else if (data.infoGame) {
-                    // GAGAL BYPASS, TAPI DAPET INFO
-                    statusEl.style.display = 'block';
-                    statusEl.className = "status-box info";
-                    statusEl.innerHTML = `⚠️ ${data.message}`;
-                    
-                    infoEl.style.display = 'block';
-                    infoEl.innerHTML = `
-                        <h3>🎮 ${data.infoGame.Nama}</h3>
-                        <p><strong>Pembuat:</strong> ${data.infoGame.Pembuat}</p>
-                        <p><strong>Pemain Aktif:</strong> ${data.infoGame.Pemain}</p>
-                        <p><strong>Total Kunjungan:</strong> ${data.infoGame.Kunjungan}</p>
-                        <p><strong>Deskripsi:</strong> ${data.infoGame.Deskripsi}</p>
-                    `;
-                } 
-                else {
-                    // ERROR BIASA
-                    statusEl.style.display = 'block';
+                } else {
                     statusEl.className = "status-box error";
-                    statusEl.textContent = "Gagal: " + (data.error || data.message);
+                    statusEl.innerHTML = data.message || data.error;
                 }
 
                 resultEl.style.display = 'block';
@@ -120,10 +263,10 @@
             } catch (err) {
                 statusEl.style.display = 'block';
                 statusEl.className = "status-box error";
-                statusEl.textContent = 'Koneksi Error: ' + err.message;
+                statusEl.textContent = 'Sistem Error: ' + err.message;
             } finally {
                 btn.disabled = false;
-                btn.textContent = 'PROSES SEKARANG 🚀';
+                btn.textContent = 'Inisialisasi Sistem';
             }
         });
     </script>
