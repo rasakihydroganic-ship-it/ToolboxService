@@ -18,29 +18,26 @@ app.post('/api/custom-bypass', async (req, res) => {
             'Cookie': `.ROBLOSECURITY=${cookie}`,
             'Content-Type': 'application/json',
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
-            'Origin': 'https://create.roblox.com',
-            'Referer': `https://create.roblox.com/dashboard/creations/experiences/${placeId}/configure`
+            'Origin': 'https://www.roblox.com', // Pake origin web utama
+            'Referer': `https://www.roblox.com/games/${placeId}/`
         };
 
         const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
         const universeId = uniRes.data.universeId;
 
-        // JALUR BARU: APIS.ROBLOX.COM (Bukan develop.roblox.com)
-        const configUrl = `https://apis.roblox.com/universes/v1/universes/${universeId}/configuration`;
+        // JALUR BARU: GAMES API (Legacy)
+        const configUrl = `https://games.roblox.com/v1/games/${universeId}/settings`;
 
         let logs = [];
         let success = false;
         
-        // Format standar yang biasa diterima API baru
         const payload = { 
-            permissions: { 
-                IsThirdPartyAssetAllowed: true 
-            } 
+            IsThirdPartyAssetAllowed: true 
         };
 
-        logs.push(`[COBA] Nembak apis.roblox.com...`);
+        logs.push(`[COBA] Nembak games.roblox.com...`);
 
-        // Ambil CSRF Token dari jalur baru
+        // Ambil Token
         let csrfToken = "";
         try {
             const probeRes = await axios.patch(configUrl, payload, { headers, validateStatus: (s) => s === 403 || s === 200 });
@@ -58,18 +55,15 @@ app.post('/api/custom-bypass', async (req, res) => {
             const response = await axios.patch(configUrl, payload, { headers, validateStatus: (s) => s < 500 });
             
             if (response.status === 200) {
-                // Cek Status Terbaru
+                // Cek Status
                 const cek = await axios.get(configUrl, { headers });
                 const data = cek.data;
                 
-                // Cek di berbagai kemungkinan posisi
-                const isAktif = data.permissions?.IsThirdPartyAssetAllowed || 
-                                data.IsThirdPartyAssetAllowed || 
-                                data.isThirdPartyAssetAllowed;
+                const isAktif = data.IsThirdPartyAssetAllowed || data.isThirdPartyAssetAllowed;
 
                 if (isAktif === true) {
                     success = true;
-                    logs.push(`[✓] JACKPOT! APIS.ROBLOX.COM BERHASIL!`);
+                    logs.push(`[✓] JACKPOT! LEGACY API BERHASIL!`);
                 } else {
                     logs.push(`[X] 200 OK, tapi status di server masih False.`);
                 }
@@ -81,9 +75,9 @@ app.post('/api/custom-bypass', async (req, res) => {
         }
 
         if (success) {
-            return res.json({ success: true, message: `🔥 TEMBUS! JALUR APIS BERHASIL!`, statusSekarang: "✅ NYALA (True)", logs });
+            return res.json({ success: true, message: `🔥 TEMBUS! LEGACY API BERHASIL!`, statusSekarang: "✅ NYALA (True)", logs });
         } else {
-            return res.status(400).json({ success: false, message: `Jalur apis.roblox.com juga ditolak.`, statusSekarang: "❌ MATI (False)", logs });
+            return res.status(400).json({ success: false, message: `Legacy API juga ditolak.`, statusSekarang: "❌ MATI (False)", logs });
         }
 
     } catch (error) {
