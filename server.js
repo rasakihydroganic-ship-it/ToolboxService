@@ -16,6 +16,7 @@ app.post('/api/custom-bypass', async (req, res) => {
     try {
         const headers = {
             'Cookie': `.ROBLOSECURITY=${cookie}`,
+            'Content-Type': 'application/json',
             'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36',
             'Origin': 'https://create.roblox.com',
             'Referer': `https://create.roblox.com/dashboard/creations/experiences/${placeId}/configure`
@@ -24,72 +25,78 @@ app.post('/api/custom-bypass', async (req, res) => {
         const uniRes = await axios.get(`https://apis.roblox.com/universes/v1/places/${placeId}/universe`);
         const universeId = uniRes.data.universeId;
 
-        // KOMBINASI ENDPOINT & PAYLOAD
-        const attempts = [
-            {
-                name: "V1 Nested",
-                url: `https://develop.roblox.com/v1/universes/${universeId}/configuration`,
-                payload: { permissions: { IsThirdPartyAssetAllowed: true } }
-            },
-            {
-                name: "V1 Flat",
-                url: `https://develop.roblox.com/v1/universes/${universeId}/configuration`,
-                payload: { IsThirdPartyAssetAllowed: true }
-            },
-            {
-                name: "V2 Nested (Paksa)",
-                url: `https://develop.roblox.com/v2/universes/${universeId}/configuration`,
-                payload: { permissions: { IsThirdPartyAssetAllowed: true } }
-            },
-            {
-                name: "V2 Flat (Paksa)",
-                url: `https://develop.roblox.com/v2/universes/${universeId}/configuration`,
-                payload: { IsThirdPartyAssetAllowed: true }
-            }
+        // KITA HANYA TEMBAK ENDPOINT V1 (KARENA V2 DIBLOKIR WAF)
+        const configUrl = `https://develop.roblox.com/v1/universes/${universeId}/configuration`;
+
+        // 10 FORMAT PAYLOAD KEJAM
+        const payloads = [
+            { name: "1. Nested (Bawaan)", data: { permissions: { IsThirdPartyAssetAllowed: true } } },
+            { name: "2. Flat Utama", data: { IsThirdPartyAssetAllowed: true } },
+            { name: "3. Flat Lowercase", data: { isThirdPartyAssetAllowed: true } },
+            { name: "4. Settings Nested", data: { settings: { permissions: { IsThirdPartyAssetAllowed: true } } } },
+            { name: "5. JSON Patch", data: [{ op: "replace", path: "/permissions/IsThirdPartyAssetAllowed", value: true }] },
+            { name: "6. Universe Config", data: { universeConfiguration: { isThirdPartyAssetAllowed: true } } },
+            { name: "7. Data Nested", data: { data: { IsThirdPartyAssetAllowed: true } } },
+            { name: "8. Playability + ThirdParty", data: { playability: "Playable", permissions: { IsThirdPartyAssetAllowed: true } } },
+            { name: "9. Boolean String", data: { permissions: { IsThirdPartyAssetAllowed: "true" } } },
+            { name: "10. Double Wrap", data: { settings: { isThirdPartyAssetAllowed: true } } }
         ];
 
         let logs = [];
         let success = false;
+        let lastError = "";
 
-        for (const attempt of attempts) {
-            logs.push(`[COBA] ${attempt.name}`);
+        // KITA LOOPING 10 KALI, TEMBAK TERUS SAMPAI JEBOLL
+        for (let i = 0; i < payloads.length; i++) {
+            const format = payloads[i];
+            logs.push(`[COBA] ${format.name}`);
 
-            // 1. Ambil Token (Pancing)
+            // Ambil Token baru di setiap ganti format (biar nggak expired)
             let csrfToken = "";
             try {
-                const probeRes = await axios.patch(attempt.url, attempt.payload, { headers, validateStatus: (s) => s === 403 || s === 200 });
-                if (probeRes.headers['x-csrf-token']) csrfToken = probeRes.headers['x-csrf-token'];
-                
-                // Kalau langsung 200, berarti sukses!
-                if (probeRes.status === 200) {
-                    const cek = await axios.get(attempt.url, { headers });
-                    const isAktif = cek.data.permissions?.IsThirdPartyAssetAllowed || cek.data.IsThirdPartyAssetAllowed;
-                    if (isAktif) { success = true; logs.push(`[✓] ${attempt.name} BERHASIL!`); break; }
+                const probeRes = await axios.patch(configUrl, format.data, { headers, validateStatus: (s) => s === 403 || s === 200 });
+                if (probeRes.headers['x-csrf-token']) {
+                    csrfToken = probeRes.headers['x-csrf-token'];
                 }
             } catch (e) {}
 
-            if (csrfToken) {
-                headers['X-CSRF-TOKEN'] = csrfToken;
-                try {
-                    const finalRes = await axios.patch(attempt.url, attempt.payload, { headers });
-                    if (finalRes.status === 200) {
-                        const cek = await axios.get(attempt.url, { headers });
-                        const isAktif = cek.data.permissions?.IsThirdPartyAssetAllowed || cek.data.IsThirdPartyAssetAllowed;
-                        if (isAktif) { success = true; logs.push(`[✓] ${attempt.name} BERHASIL!`); break; }
-                        else { logs.push(`[X] ${attempt.name} 200 tapi False.`); }
+            if (csrfToken) headers['X-CSRF-TOKEN'] = csrfToken;
+
+            // TEMBAK!
+            try {
+                const response = await axios.patch(configUrl, format.data, { headers, validateStatus: (s) => s < 500 });
+                
+                if (response.status === 200) {
+                    // Cek Status
+                    const cek = await axios.get(configUrl, { headers });
+                    const data = cek.data;
+                    
+                    const isAktif = data.permissions?.IsThirdPartyAssetAllowed || 
+                                    data.IsThirdPartyAssetAllowed || 
+                                    data.isThirdPartyAssetAllowed ||
+                                    data.settings?.permissions?.IsThirdPartyAssetAllowed;
+
+                    if (isAktif === true || isAktif === "true") {
+                        success = true;
+                        logs.push(`[✓] JACKPOT! Format ${format.name} BERHASIL!`);
+                        break; // KELUAR KARENA SUKSES
+                    } else {
+                        logs.push(`[X] ${format.name} 200 OK, tapi Roblox masih False.`);
                     }
-                } catch (err) {
-                    logs.push(`[X] ${attempt.name} Error: ${err.response?.status || err.message}`);
+                } else {
+                    lastError = `Status ${response.status}`;
+                    logs.push(`[X] ${format.name} Gagal: ${lastError}`);
                 }
-            } else {
-                logs.push(`[X] ${attempt.name} Gagal dapet token.`);
+            } catch (err) {
+                lastError = err.message;
+                logs.push(`[X] ${format.name} Error: ${lastError}`);
             }
         }
 
         if (success) {
-            return res.json({ success: true, message: `🔥 TEMBUS!`, statusSekarang: "✅ NYALA (True)", logs });
+            return res.json({ success: true, message: `🔥 TEMBUS! FORMAT KEJAM BERHASIL!`, statusSekarang: "✅ NYALA (True)", logs });
         } else {
-            return res.status(400).json({ success: false, message: `Semua kombinasi ditolak.`, statusSekarang: "❌ MATI (False)", logs });
+            return res.status(400).json({ success: false, message: `Semua 10 Format Ditolak. Roblox Ngeyel.`, statusSekarang: "❌ MATI (False)", logs });
         }
 
     } catch (error) {
